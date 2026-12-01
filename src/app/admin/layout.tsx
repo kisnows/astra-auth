@@ -1,46 +1,20 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowLeftIcon, LockClosedIcon } from "@radix-ui/react-icons";
-import { ThemeSwitcher } from "../theme-switcher";
-import { AdminNavigation } from "./admin-navigation";
+import { cookies } from "next/headers";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
+import { AdminShell } from "./_components/admin-shell";
+import "./admin.css";
 
-export default function AdminLayout({ children }: { children: ReactNode }) {
+/** 中文注释：后台布局读取侧栏折叠偏好 Cookie，首屏即按上次状态渲染，避免展开/折叠闪动。 */
+export default async function AdminLayout({ children }: { children: ReactNode }) {
+  const sidebarState = (await cookies()).get("sidebar_state")?.value;
+  // 中文注释：字体族由 next/font 本地托管（构建期无需外网），通过 CSS 变量交给 admin.css 的字体栈。
+  const fontVars = `:root{--ad-geist-sans:${GeistSans.style.fontFamily};--ad-geist-mono:${GeistMono.style.fontFamily};}`;
+
   return (
-    <div className="admin-shell">
-      <aside className="admin-sidebar">
-        <div className="admin-sidebar-top">
-          <Link href="/admin" className="admin-brand" aria-label="返回认证控制台">
-            <span className="admin-brand-mark" aria-hidden="true">
-              <span />
-            </span>
-            <span>
-              <strong>AstraOS</strong>
-              <small>IDENTITY CONTROL</small>
-            </span>
-          </Link>
-          <AdminNavigation />
-        </div>
-
-        <div className="admin-sidebar-footer">
-          <div className="admin-instance-status">
-            <LockClosedIcon aria-hidden="true" />
-            <span>
-              <strong>认证管理控制台</strong>
-              <small>受保护区域</small>
-            </span>
-          </div>
-          <div className="admin-sidebar-tools">
-            <ThemeSwitcher variant="admin" />
-            <Link href="/account" className="admin-account-link">
-              <ArrowLeftIcon aria-hidden="true" />
-              账户中心
-            </Link>
-          </div>
-        </div>
-      </aside>
-      <section className="admin-content">
-        <div className="admin-content-inner">{children}</div>
-      </section>
-    </div>
+    <>
+      <style>{fontVars}</style>
+      <AdminShell defaultOpen={sidebarState !== "false"}>{children}</AdminShell>
+    </>
   );
 }

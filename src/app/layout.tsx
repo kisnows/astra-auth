@@ -1,7 +1,4 @@
 import "./globals.css";
-import "./admin/admin.css";
-import "./admin/admin-dashboard.css";
-import "./admin/admin-responsive.css";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { ThemeSwitcher } from "./theme-switcher";
 
