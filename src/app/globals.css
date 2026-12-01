@@ -163,6 +163,18 @@ body {
   cursor: not-allowed;
 }
 
+/* 中文注释：链接形式的主按钮（如「返回登录」）与表单按钮保持一致。 */
+a.auth-button {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+.auth-forgot {
+  justify-self: end;
+  font-size: 13px;
+}
+
 .auth-footer {
   margin-top: 18px;
   display: flex;

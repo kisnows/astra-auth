@@ -4,6 +4,7 @@ import db from "@/server/db";
 import { authSessions, authVerifications } from "@/server/db/schema";
 import { upsertCredentialPassword } from "@/server/services/auth/session";
 import { hashPassword } from "@/server/services/identity/password";
+import { resetPasswordWithToken } from "@/server/services/auth/recovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,8 @@ function extractUserIdFromIdentifier(identifier: string) {
 }
 
 /**
- * 中文注释：使用一次性 token 完成管理员密码重置（无需旧密码）。
+ * 中文注释：使用一次性 token 重置密码（无需旧密码）。
+ * 先按用户自助找回的邮件令牌（库内只存哈希）处理，再兼容服务器命令行生成的管理员应急令牌。
  */
 export async function POST(request: Request) {
   const payload = (await request.json().catch(() => null)) as
@@ -27,6 +29,10 @@ export async function POST(request: Request) {
   const newPassword = payload?.newPassword?.trim() || "";
   if (!token || newPassword.length < 8) {
     return NextResponse.json({ error: "invalid_payload" }, { status: 400 });
+  }
+
+  if (await resetPasswordWithToken(token, newPassword)) {
+    return NextResponse.json({ ok: true });
   }
 
   const now = new Date();

@@ -4,6 +4,7 @@ import { resolveAuthenticatedUserFromRequest } from "@/server/auth-session";
 import { resolveAdminUserFromRequest } from "@/server/admin/guard";
 import { getAccountOverview } from "@/server/federation/overview";
 import { AccountClient } from "./account-client";
+import { mailEnabled } from "@/server/services/mail/mailer";
 
 export const dynamic = "force-dynamic";
 
@@ -16,5 +17,5 @@ export default async function AccountPage() {
   const [data, admin] = await Promise.all([
     getAccountOverview({ id: user.id, email: user.email, name: user.name }), resolveAdminUserFromRequest(request),
   ]);
-  return <AccountClient initialData={data} isAdmin={Boolean(admin)} />;
+  return <AccountClient initialData={data} isAdmin={Boolean(admin)} mailAvailable={mailEnabled()} />;
 }

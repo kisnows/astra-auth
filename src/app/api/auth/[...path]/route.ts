@@ -13,6 +13,9 @@ import {
   verifyEmailPassword,
 } from "@/server/services/auth/session";
 
+import { allowIpRequest, requestPasswordReset, sendEmailVerification, verifyEmailWithToken } from "@/server/services/auth/recovery";
+import { mailEnabled } from "@/server/services/mail/mailer";
+
 export const runtime = "nodejs";
 
 const signInSchema = z.object({
@@ -25,6 +28,13 @@ const signUpSchema = z.object({
   name: z.string().optional(),
   password: z.string().min(8),
 });
+
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email().max(320),
+  returnTo: z.string().max(2000).optional().nullable(),
+});
+
+const verifyEmailSchema = z.object({ token: z.string().min(1).max(200) });
 
 const updateUserSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -83,6 +93,14 @@ function assertTrustedOrigin(req: NextRequest) {
   return resolveAllowedOrigins().has(origin);
 }
 
+/** 中文注释：限流用的来源地址。优先取网关写入的 X-Real-IP；X-Forwarded-For 只信最后一跳，避免客户端伪造首段。 */
+function resolveRateLimitIp(req: NextRequest) {
+  const real = req.headers.get("x-real-ip")?.trim();
+  if (real) return real;
+  const chain = req.headers.get("x-forwarded-for")?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
+  return chain.at(-1) ?? null;
+}
+
 function resolveClientIp(req: NextRequest) {
   // 从代理头取第一个 IP，用于会话审计信息
   return (
@@ -111,6 +129,8 @@ async function handleSignUp(req: NextRequest) {
 
   try {
     const user = await createUserWithPassword(parsed.data);
+    // 中文注释：注册后在后台发送邮箱验证邮件；发信失败不影响注册。
+    if (mailEnabled()) void sendEmailVerification(user.id).catch(() => undefined);
     return json({ user }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "user_exists") {
@@ -166,6 +186,55 @@ async function handleSignOut(req: NextRequest) {
   return response;
 }
 
+/** 中文注释：申请找回密码。不论邮箱是否存在都返回相同结果，邮件在响应之后异步发送，响应时间也不暴露账号是否存在。 */
+async function handleForgotPassword(req: NextRequest) {
+  if (!assertTrustedOrigin(req)) {
+    return json({ error: "forbidden_origin" }, { status: 403 });
+  }
+  const parsed = forgotPasswordSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return json({ error: "validation_failed" }, { status: 400 });
+  }
+  if (!mailEnabled()) {
+    return json({ error: "mail_unavailable" }, { status: 503 });
+  }
+  if (!allowIpRequest(resolveRateLimitIp(req))) {
+    return json({ error: "rate_limited" }, { status: 429 });
+  }
+  void requestPasswordReset({ email: parsed.data.email, returnTo: parsed.data.returnTo }).catch(() => undefined);
+  return json({ ok: true });
+}
+
+/** 中文注释：给已登录用户重新发送邮箱验证邮件。 */
+async function handleSendVerification(req: NextRequest) {
+  if (!assertTrustedOrigin(req)) {
+    return json({ error: "forbidden_origin" }, { status: 403 });
+  }
+  const authSession = await getSessionByToken(readSessionToken(req));
+  if (!authSession) {
+    return json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (!mailEnabled()) {
+    return json({ error: "mail_unavailable" }, { status: 503 });
+  }
+  const result = await sendEmailVerification(authSession.user.id);
+  if (result === "sent" || result === "already_verified") return json({ result });
+  return json({ error: result }, { status: result === "rate_limited" ? 429 : 503 });
+}
+
+/** 中文注释：确认邮箱验证。验证页由用户点击按钮提交，避免邮件安全扫描预取链接时误消费令牌。 */
+async function handleVerifyEmail(req: NextRequest) {
+  if (!assertTrustedOrigin(req)) {
+    return json({ error: "forbidden_origin" }, { status: 403 });
+  }
+  const parsed = verifyEmailSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return json({ error: "validation_failed" }, { status: 400 });
+  }
+  const userId = await verifyEmailWithToken(parsed.data.token);
+  return userId ? json({ ok: true }) : json({ error: "token_invalid_or_expired" }, { status: 400 });
+}
+
 async function handleUpdateUser(req: NextRequest) {
   if (!assertTrustedOrigin(req)) {
     return json({ error: "forbidden_origin" }, { status: 403 });
@@ -212,6 +281,15 @@ async function route(
   }
   if (req.method === "POST" && path === "update-user") {
     return handleUpdateUser(req);
+  }
+  if (req.method === "POST" && path === "password/forgot") {
+    return handleForgotPassword(req);
+  }
+  if (req.method === "POST" && path === "email/send-verification") {
+    return handleSendVerification(req);
+  }
+  if (req.method === "POST" && path === "email/verify") {
+    return handleVerifyEmail(req);
   }
 
   return json({ error: "not_found" }, { status: 404 });

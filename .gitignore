@@ -25,3 +25,4 @@ artifacts/
 test-results/
 .DS_Store
 .tmp/
+infra/mail-outbox/

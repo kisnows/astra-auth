@@ -77,7 +77,7 @@ function PasswordResetByTokenContent() {
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { error?: string } | null;
         if (payload?.error === "token_invalid_or_expired") {
-          setError("重置链接已过期或无效，请重新生成");
+          setError("重置链接已过期或已经用过，请重新申请找回密码。");
         } else {
           setError("重置失败，请稍后重试");
         }
@@ -99,8 +99,8 @@ function PasswordResetByTokenContent() {
     <main className="auth-main">
       <section className="auth-shell">
         <div className="auth-card">
-          <h1 className="auth-title">重置管理员密码</h1>
-          <p className="auth-subtitle">请设置新的登录密码，提交后旧会话将全部失效。</p>
+          <h1 className="auth-title">设置新密码</h1>
+          <p className="auth-subtitle">设置新的登录密码，提交后这个账号在所有设备上的登录都会退出。</p>
           <form className="auth-form" onSubmit={submit}>
             <label className="auth-label" htmlFor="newPassword">
               新密码
@@ -131,7 +131,10 @@ function PasswordResetByTokenContent() {
             </button>
           </form>
           {error ? <div className="auth-alert">{error}</div> : null}
-          {!token ? <div className="auth-alert">缺少 token，请使用完整重置链接访问。</div> : null}
+          {!token ? <div className="auth-alert">链接不完整，请从邮件中重新打开。</div> : null}
+          <div className="auth-footer">
+            <a className="auth-link" href="/forgot-password">重新申请找回密码</a>
+          </div>
         </div>
       </section>
     </main>

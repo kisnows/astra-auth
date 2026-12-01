@@ -137,6 +137,12 @@ function SignInContent({ redirectAllowlist, application }: SignInClientProps) {
               autoComplete="current-password"
               required
             />
+            <a
+              className="auth-link auth-forgot"
+              href={`/forgot-password?callbackUrl=${encodeURIComponent(callbackUrl)}`}
+            >
+              忘记密码？
+            </a>
             <button
               className="auth-button"
               type="submit"

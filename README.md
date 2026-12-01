@@ -1,6 +1,6 @@
 # Astra Auth
 
-独立维护的统一认证中心，提供邮箱密码登录、GitHub/Google 登录注册、账号绑定、OIDC/OAuth2、应用接入管理与认证审计。
+独立维护的统一认证中心，提供邮箱密码登录、邮箱验证与自助找回密码、GitHub/Google 登录注册、账号绑定、OIDC/OAuth2、应用接入管理与认证审计。
 
 基于 Next.js 16、React 19、Drizzle 与 SQLite。来自 AstraOS 的 Auth 模块，保留既有身份和数据库兼容契约。
 

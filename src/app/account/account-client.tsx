@@ -9,7 +9,7 @@ type AccountData = Awaited<ReturnType<typeof getAccountOverview>>;
 type Action = { id: string; name: string; unlink: boolean };
 
 /** 中文注释：账户中心统一呈现登录方式；所有绑定变更均由服务端重新验证身份和归属。 */
-export function AccountClient({ initialData, isAdmin }: { initialData: AccountData; isAdmin: boolean }) {
+export function AccountClient({ initialData, isAdmin, mailAvailable }: { initialData: AccountData; isAdmin: boolean; mailAvailable: boolean }) {
   const [data, setData] = useState(initialData);
   const [action, setAction] = useState<Action | null>(null);
   const [password, setPassword] = useState("");
@@ -78,6 +78,22 @@ export function AccountClient({ initialData, isAdmin }: { initialData: AccountDa
     finally { setPassword(""); setBusy(false); }
   }
 
+  /** 中文注释：重新发送邮箱验证邮件，结果在页首提示。 */
+  async function sendVerification() {
+    setBusy(true); setNotice(null);
+    try {
+      const response = await fetch("/api/auth/email/send-verification", { method: "POST" });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setNotice({ text: result.result === "already_verified" ? "邮箱已经验证过了。" : `验证邮件已发送到 ${data.user.email}，请在 24 小时内打开邮件里的链接。`, error: false });
+        if (result.result === "already_verified") setData({ ...data, emailVerified: true });
+      } else {
+        setNotice({ text: result.error === "rate_limited" ? "发送太频繁，请稍后再试。" : "邮件暂时发不出去，请稍后重试。", error: true });
+      }
+    } catch { setNotice({ text: "邮件暂时发不出去，请稍后重试。", error: true }); }
+    finally { setBusy(false); }
+  }
+
   /** 中文注释：退出只结束当前 Auth 会话，成功后返回登录页。 */
   async function signOut() {
     setBusy(true); setNotice(null);
@@ -104,6 +120,12 @@ export function AccountClient({ initialData, isAdmin }: { initialData: AccountDa
       {notice && <p className={notice.error ? "auth-alert" : "account-notice"} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
       <section className="account-panel" aria-labelledby="security-title">
         <div className="account-section-heading"><h2 id="security-title">账户安全</h2><p>你的统一账号，可使用下方的登录方式进入。</p></div>
+        <div className="account-row" data-testid="account-email-verification">
+          <div><h3>邮箱验证</h3><p>{data.emailVerified ? "已验证，忘记密码时可以通过邮箱找回。" : "尚未验证。验证后，忘记密码时可以通过邮箱找回。"}</p></div>
+          <div className="account-row-actions">{data.emailVerified ? <span className="account-status">已验证</span>
+            : mailAvailable ? <button className="admin-btn" disabled={busy} onClick={sendVerification}>发送验证邮件</button>
+            : <span className="account-status account-status-muted">邮件服务未启用</span>}</div>
+        </div>
         <div className="account-row">
           <div><h3>邮箱与密码</h3><p>{data.user.email}</p></div>
           <div className="account-row-actions"><span className="account-status">{data.passwordEnabled ? "已设置" : "尚未设置密码"}</span><a className="admin-btn account-button-link" href="/account/password-reset?callbackUrl=%2Faccount">{data.passwordEnabled ? "修改密码" : "设置密码"}</a></div>

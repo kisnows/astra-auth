@@ -17,7 +17,7 @@ export async function getAccountOverview(user: PublicAuthUser) {
   const [accounts, [credential]] = await Promise.all([
     db.select({ id: authAccounts.id, namespace: authAccounts.providerId, createdAt: authAccounts.createdAt })
       .from(authAccounts).where(and(eq(authAccounts.userId, user.id), like(authAccounts.providerId, "external:%"))),
-    db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, user.id)).limit(1),
+    db.select({ passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(eq(users.id, user.id)).limit(1),
   ]);
   const byNamespace = new Map(providers.map((provider) => [identityNamespace(provider), provider]));
   const connections = accounts.map((account) => {
@@ -31,6 +31,6 @@ export async function getAccountOverview(user: PublicAuthUser) {
     ...supportedPlatforms.filter((platform) => !providers.some((provider) => provider.type === platform.type))
       .map((platform) => ({ id: `unconfigured-${platform.type}`, ...platform, enabled: false, configured: false })),
   ];
-  return { user, passwordEnabled: Boolean(await resolveCredentialPasswordHash({ userId: user.id, passwordHash: credential?.passwordHash })),
+  return { user, emailVerified: Boolean(credential?.emailVerified), passwordEnabled: Boolean(await resolveCredentialPasswordHash({ userId: user.id, passwordHash: credential?.passwordHash })),
     providers: providers.filter((provider) => provider.enabled).map(({ id, name }) => ({ id, name })), platforms, connections };
 }
