@@ -129,8 +129,10 @@ async function handleSignUp(req: NextRequest) {
 
   try {
     const user = await createUserWithPassword(parsed.data);
-    // 中文注释：注册后在后台发送邮箱验证邮件；发信失败不影响注册。
-    if (mailEnabled()) void sendEmailVerification(user.id).catch(() => undefined);
+    // 中文注释：注册后在后台发送邮箱验证邮件；发信失败或超出来源限流都不影响注册，用户可在账号中心重发。
+    if (mailEnabled() && allowIpRequest(resolveRateLimitIp(req), Date.now(), "signup")) {
+      void sendEmailVerification(user.id).catch(() => undefined);
+    }
     return json({ user }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "user_exists") {

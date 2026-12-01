@@ -1,7 +1,9 @@
-import { and, eq, gt, like, lt } from "drizzle-orm";
+import { and, eq, gt, isNull, like, lt } from "drizzle-orm";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import db from "@/server/db";
-import { adminAuditLogs, authAccounts, authSessions, authVerifications, users } from "@/server/db/schema";
+import {
+  adminAuditLogs, authAccounts, authSessions, authVerifications, oauthAccessTokens, oauthAuthorizationCodes, oauthRefreshGrants, users,
+} from "@/server/db/schema";
 import { sendMail } from "@/server/services/mail/mailer";
 import { hashPassword } from "@/server/services/identity/password";
 import { resolveCredentialPasswordHash, upsertCredentialPassword } from "./session";
@@ -17,6 +19,9 @@ export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const MIN_INTERVAL_MS = 60 * 1000;
 const MAX_PER_HOUR = 5;
 const IP_MAX_PER_HOUR = 10;
+// 中文注释：所有来源合计每小时最多发起的匿名发信次数，保护共用的 SMTP 额度。
+const GLOBAL_MAX_PER_HOUR = 60;
+const IP_TRACK_LIMIT = 10_000;
 
 type TokenKind = "password_reset" | "email_verification";
 
@@ -36,20 +41,27 @@ function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
-/** 中文注释：同一用户同类令牌 60 秒内最多一封、每小时最多 5 封；超出时抛出 RateLimitedError。 */
+/**
+ * 中文注释：同一用户同类令牌 60 秒内最多一封、每小时最多 5 封；超出时抛出 RateLimitedError。
+ * 检查与写入放在同一个 IMMEDIATE 事务里，并发请求按顺序执行，不会同时通过频率检查。
+ */
 export async function issueToken(kind: TokenKind, userId: string, ttlMs: number, now = new Date()) {
   const identifier = `${kind}:${userId}`;
   const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-  await db.delete(authVerifications).where(and(eq(authVerifications.identifier, identifier), lt(authVerifications.expiresAt, hourAgo)));
-  const recent = await db.select({ createdAt: authVerifications.createdAt }).from(authVerifications)
-    .where(and(eq(authVerifications.identifier, identifier), gt(authVerifications.createdAt, hourAgo)));
-  const latest = Math.max(0, ...recent.map((row) => row.createdAt?.getTime() ?? 0));
-  if (recent.length >= MAX_PER_HOUR || now.getTime() - latest < MIN_INTERVAL_MS) throw new RateLimitedError();
   const token = randomBytes(32).toString("base64url");
-  await db.insert(authVerifications).values({
-    id: randomUUID(), identifier, value: digest(token),
-    expiresAt: new Date(now.getTime() + ttlMs), createdAt: now, updatedAt: now,
-  });
+  const issued = db.transaction((tx) => {
+    tx.delete(authVerifications).where(and(eq(authVerifications.identifier, identifier), lt(authVerifications.expiresAt, hourAgo))).run();
+    const recent = tx.select({ createdAt: authVerifications.createdAt }).from(authVerifications)
+      .where(and(eq(authVerifications.identifier, identifier), gt(authVerifications.createdAt, hourAgo))).all();
+    const latest = Math.max(0, ...recent.map((row) => row.createdAt?.getTime() ?? 0));
+    if (recent.length >= MAX_PER_HOUR || now.getTime() - latest < MIN_INTERVAL_MS) return false;
+    tx.insert(authVerifications).values({
+      id: randomUUID(), identifier, value: digest(token),
+      expiresAt: new Date(now.getTime() + ttlMs), createdAt: now, updatedAt: now,
+    }).run();
+    return true;
+  }, { behavior: "immediate" });
+  if (!issued) throw new RateLimitedError();
   return token;
 }
 
@@ -66,18 +78,49 @@ export async function consumeToken(kind: TokenKind, token: string, now = new Dat
   return row.identifier.slice(kind.length + 1);
 }
 
-// 中文注释：按来源 IP 限制找回请求次数；单实例部署，内存计数即可，重启后清零。
+/**
+ * 中文注释：匿名发信（找回密码、注册验证）按用途和来源 IP 限流，另有全站每小时总量上限。
+ * 单实例部署，内存计数即可，重启后清零。记录的来源过多时只清理过期项；仍然过多时拒绝新的来源，
+ * 不会因为清空计数而放行所有人。
+ */
+type IpBucket = "forgot" | "signup";
 const ipHits = new Map<string, number[]>();
-export function allowIpRequest(ip: string | null | undefined, now = Date.now()) {
-  const key = ip || "unknown";
-  const hits = (ipHits.get(key) ?? []).filter((time) => now - time < 60 * 60 * 1000);
+const globalHits: number[] = [];
+const HOUR_MS = 60 * 60 * 1000;
+function recentHits(hits: number[], now: number) {
+  return hits.filter((time) => now - time < HOUR_MS);
+}
+export function allowIpRequest(ip: string | null | undefined, now = Date.now(), bucket: IpBucket = "forgot") {
+  const key = `${bucket}:${ip || "unknown"}`;
+  const fresh = recentHits(globalHits, now);
+  globalHits.splice(0, globalHits.length, ...fresh);
+  if (globalHits.length >= GLOBAL_MAX_PER_HOUR) return false;
+  if (!ipHits.has(key) && ipHits.size >= IP_TRACK_LIMIT) {
+    for (const [k, v] of ipHits) if (!recentHits(v, now).length) ipHits.delete(k);
+    if (ipHits.size >= IP_TRACK_LIMIT) return false;
+  }
+  const hits = recentHits(ipHits.get(key) ?? [], now);
   if (hits.length >= IP_MAX_PER_HOUR) { ipHits.set(key, hits); return false; }
   hits.push(now);
   ipHits.set(key, hits);
-  if (ipHits.size > 10_000) ipHits.clear();
+  globalHits.push(now);
   return true;
 }
-export function resetIpLimiter() { ipHits.clear(); }
+export function resetIpLimiter() { ipHits.clear(); globalHits.length = 0; }
+
+/**
+ * 中文注释：重置密码后让账号在所有地方退出：删除 Auth 会话、未用的授权码和 access token，
+ * 并撤销全部 OIDC 续期授权，接入应用必须重新登录。
+ */
+export function signOutEverywhere(userId: string) {
+  db.transaction((tx) => {
+    tx.delete(authSessions).where(eq(authSessions.userId, userId)).run();
+    tx.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.userId, userId)).run();
+    tx.delete(oauthAccessTokens).where(eq(oauthAccessTokens.userId, userId)).run();
+    tx.update(oauthRefreshGrants).set({ revokedAt: new Date() })
+      .where(and(eq(oauthRefreshGrants.userId, userId), isNull(oauthRefreshGrants.revokedAt))).run();
+  }, { behavior: "immediate" });
+}
 
 function layout(title: string, lines: string[], action?: { label: string; url: string }) {
   const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -151,7 +194,7 @@ export async function resetPasswordWithToken(token: string, newPassword: string)
   const passwordHash = await hashPassword(newPassword);
   await upsertCredentialPassword({ userId, passwordHash, mustChangePassword: false });
   await db.update(users).set({ emailVerified: true, updatedAt: new Date() }).where(eq(users.id, userId));
-  await db.delete(authSessions).where(eq(authSessions.userId, userId));
+  signOutEverywhere(userId);
   await audit(userId, "password_reset_by_email");
   return userId;
 }

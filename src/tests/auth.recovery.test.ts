@@ -176,6 +176,40 @@ describe("邮件找回密码与邮箱验证", () => {
     expect((await post(token)).status).toBe(400);
   });
 
+  it("邮件重置会撤销 OIDC 续期授权、access token 和未用授权码", async () => {
+    const { db, schema, session, recovery } = await load();
+    const user = await session.createUserWithPassword({ email: "grant@example.com", password: "old-password" });
+    const future = new Date(Date.now() + 3600_000);
+    await db.insert(schema.oauthRefreshGrants).values({ id: "g1", clientId: "c1", userId: user.id, scope: "openid", clientSecretHash: "h", expiresAt: future });
+    await db.insert(schema.oauthAccessTokens).values({ token: "at1", grantId: "g1", clientId: "c1", userId: user.id, scope: "openid", expiresAt: future });
+    await db.insert(schema.oauthAuthorizationCodes).values({ code: "code1", clientId: "c1", userId: user.id, redirectUri: "https://app.example/cb", scope: "openid", expiresAt: future });
+    const token = await recovery.issueToken("password_reset", user.id, recovery.PASSWORD_RESET_TTL_MS);
+    expect(await recovery.resetPasswordWithToken(token, "brand-new-password")).toBe(user.id);
+    const [grant] = await db.select().from(schema.oauthRefreshGrants);
+    expect(grant.revokedAt).toBeInstanceOf(Date);
+    expect(await db.select().from(schema.oauthAccessTokens)).toHaveLength(0);
+    expect(await db.select().from(schema.oauthAuthorizationCodes)).toHaveLength(0);
+  });
+
+  it("并发申请同一账号只签发一个令牌", async () => {
+    const { session, recovery } = await load();
+    const user = await session.createUserWithPassword({ email: "race@example.com", password: "old-password" });
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => recovery.issueToken("password_reset", user.id, recovery.PASSWORD_RESET_TTL_MS)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("来源 IP 限流：记录满时不会清空放行；全站有每小时总量上限；注册与找回分开计数", async () => {
+    const { recovery } = await load();
+    const now = Date.now();
+    for (let i = 0; i < 10; i++) expect(recovery.allowIpRequest("198.51.100.1", now)).toBe(true);
+    expect(recovery.allowIpRequest("198.51.100.1", now)).toBe(false);
+    expect(recovery.allowIpRequest("198.51.100.1", now, "signup")).toBe(true);
+    for (let i = 0; i < 49; i++) recovery.allowIpRequest(`203.0.113.${i}`, now);
+    expect(recovery.allowIpRequest("192.0.2.200", now)).toBe(false);
+    expect(recovery.allowIpRequest("198.51.100.1", now)).toBe(false);
+    expect(recovery.allowIpRequest("192.0.2.200", now + 60 * 60 * 1000 + 1)).toBe(true);
+  });
+
   it("未配置发信时，找回接口明确返回不可用", async () => {
     vi.stubEnv("AUTH_MAIL_OUTBOX_DIR", "");
     await load();

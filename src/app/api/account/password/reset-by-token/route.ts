@@ -1,10 +1,10 @@
 import { and, eq, like } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import db from "@/server/db";
-import { authSessions, authVerifications } from "@/server/db/schema";
+import { authVerifications } from "@/server/db/schema";
 import { upsertCredentialPassword } from "@/server/services/auth/session";
 import { hashPassword } from "@/server/services/identity/password";
-import { resetPasswordWithToken } from "@/server/services/auth/recovery";
+import { resetPasswordWithToken, signOutEverywhere } from "@/server/services/auth/recovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,8 +67,8 @@ export async function POST(request: Request) {
     mustChangePassword: false,
   });
 
-  // 中文注释：重置后失效该用户所有旧会话与全部旧 token，确保链接一次性使用。
-  await db.delete(authSessions).where(eq(authSessions.userId, userId));
+  // 中文注释：重置后失效该用户所有旧会话、OIDC 授权与全部旧 token，确保链接一次性使用。
+  signOutEverywhere(userId);
   await db
     .delete(authVerifications)
     .where(eq(authVerifications.identifier, `${ADMIN_PASSWORD_RESET_IDENTIFIER_PREFIX}${userId}`));
