@@ -122,11 +122,14 @@ export default function AdminUsersPage() {
     return () => { listRequest.current++; detailRequest.current++; };
   }, [loadUsers]);
 
-  // 中文注释：「/」快速聚焦搜索框（输入框内不拦截）。
+  // 中文注释：「/」快速聚焦搜索框（输入框内与弹层打开时不拦截）。
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      if (event.key !== "/" || target?.closest("input, textarea, [contenteditable=true]")) return;
+      if (event.key !== "/" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
+      // 中文注释：对话框、抽屉、菜单或下拉打开时不抢焦点，避免焦点逃出模态层。
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
       event.preventDefault();
       searchRef.current?.focus();
     }

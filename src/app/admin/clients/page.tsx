@@ -280,6 +280,17 @@ export default function AdminClientsPage() {
         </div>
       ) : null}
 
+      {/* 中文注释：部分请求失败（如账号列表）时列表仍可用，但必须明确提示，避免账号选择器静默为空。 */}
+      {loadError && items.length ? (
+        <Alert variant="destructive" className="mb-4">
+          <TriangleAlert />
+          <AlertDescription className="flex flex-wrap items-center gap-x-3">
+            {loadError}
+            <Button variant="link" size="sm" className="h-auto p-0 text-destructive underline" onClick={() => void loadAll()}>重新加载</Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex items-center gap-2 border-b p-3">
           <div className="relative max-w-sm flex-1">
