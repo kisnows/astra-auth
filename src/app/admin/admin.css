@@ -1,450 +1,184 @@
-/* 中文注释：管理端独立使用中性身份控制台主题，不改变登录与账户中心的既有视觉变量。 */
-.admin-shell {
-  --admin-canvas: #f2f4f2;
-  --admin-surface: #f8faf8;
-  --admin-surface-strong: #ffffff;
-  --admin-text: #18201e;
-  --admin-muted: #68726f;
-  --admin-line: #d8dedb;
-  --admin-line-strong: #bdc8c3;
-  --admin-accent: #347461;
-  --admin-accent-strong: #285c4d;
-  --admin-accent-soft: #e4eee9;
-  --admin-sidebar: #171d1c;
-  --admin-sidebar-text: #edf3f0;
-  --admin-sidebar-muted: #97a6a1;
-  --admin-danger: #a74c40;
-  --admin-danger-soft: #f7e9e6;
-  --admin-warning: #a0712d;
-  --card: var(--admin-surface-strong);
-  --text: var(--admin-text);
-  --muted: var(--admin-muted);
-  --border: var(--admin-line);
-  --primary: var(--admin-accent);
-  --primary-hover: var(--admin-accent-strong);
-  --on-primary: #f7fbf9;
-  --field: var(--admin-surface-strong);
-  --subtle: var(--admin-surface);
-  --hover-border: var(--admin-line-strong);
-  --focus-ring: rgba(52, 116, 97, 0.18);
-  display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
-  min-height: 100vh;
-  min-height: 100dvh;
-  color: var(--admin-text);
-  background: var(--admin-canvas);
-  font-family: "Geist", "Avenir Next", "Segoe UI Variable", "Segoe UI", "PingFang SC", sans-serif;
-}
+/*
+ * 中文注释：管理后台样式入口。
+ * - 仅由 /admin 布局引入，登录、账户等公开页面不加载 Tailwind 与重置样式。
+ * - 设计令牌统一使用 --ad-* 命名，避免与 globals.css 中公开页面的 --primary 等变量冲突。
+ * - 组件来自 shadcn/ui（src/components/ui），页面只组合组件与工具类，不再维护手写选择器。
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
 
-:root[data-theme="dark"] .admin-shell {
-  --admin-canvas: #111615;
-  --admin-surface: #171d1b;
-  --admin-surface-strong: #1b2220;
-  --admin-text: #e7ece9;
-  --admin-muted: #9aa6a1;
-  --admin-line: #2e3835;
-  --admin-line-strong: #46534f;
-  --admin-accent: #72aa98;
-  --admin-accent-strong: #8bbcab;
-  --admin-accent-soft: #223a33;
-  --admin-sidebar: #0d1211;
-  --admin-sidebar-text: #edf3f0;
-  --admin-sidebar-muted: #879590;
-  --admin-danger: #e19588;
-  --admin-danger-soft: #392420;
-  --admin-warning: #d0a45f;
-  --on-primary: #102019;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] .admin-shell {
-    --admin-canvas: #111615;
-    --admin-surface: #171d1b;
-    --admin-surface-strong: #1b2220;
-    --admin-text: #e7ece9;
-    --admin-muted: #9aa6a1;
-    --admin-line: #2e3835;
-    --admin-line-strong: #46534f;
-    --admin-accent: #72aa98;
-    --admin-accent-strong: #8bbcab;
-    --admin-accent-soft: #223a33;
-    --admin-sidebar: #0d1211;
-    --admin-sidebar-text: #edf3f0;
-    --admin-sidebar-muted: #879590;
-    --admin-danger: #e19588;
-    --admin-danger-soft: #392420;
-    --admin-warning: #d0a45f;
-    --on-primary: #102019;
+/* 中文注释：沿用全站 data-theme（system/light/dark）偏好，system 时跟随操作系统。 */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
   }
 }
 
-body:has(.admin-shell) {
-  background: var(--admin-canvas, #f2f4f2);
+:root {
+  --radius: 0.625rem;
+  /* 中文注释：--ad-geist-* 由后台布局按 next/font 生成的字体族注入；中文回退到系统黑体。 */
+  --ad-font-sans: var(--ad-geist-sans, ui-sans-serif), "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --ad-font-mono: var(--ad-geist-mono, ui-monospace), "SFMono-Regular", Menlo, Consolas, monospace;
+  --ad-background: oklch(0.985 0.002 247);
+  --ad-foreground: oklch(0.2 0.012 255);
+  --ad-card: oklch(1 0 0);
+  --ad-card-foreground: oklch(0.2 0.012 255);
+  --ad-popover: oklch(1 0 0);
+  --ad-popover-foreground: oklch(0.2 0.012 255);
+  --ad-primary: oklch(0.5 0.105 172);
+  --ad-primary-foreground: oklch(0.99 0.01 172);
+  --ad-secondary: oklch(0.962 0.004 247);
+  --ad-secondary-foreground: oklch(0.25 0.012 255);
+  --ad-muted: oklch(0.962 0.004 247);
+  --ad-muted-foreground: oklch(0.53 0.014 257);
+  --ad-accent: oklch(0.955 0.012 172);
+  --ad-accent-foreground: oklch(0.3 0.06 172);
+  --ad-destructive: oklch(0.577 0.215 27);
+  --ad-success: oklch(0.56 0.13 155);
+  --ad-warning: oklch(0.58 0.13 60);
+  --ad-border: oklch(0.917 0.005 255);
+  --ad-input: oklch(0.9 0.006 255);
+  --ad-ring: oklch(0.5 0.105 172);
+  --ad-sidebar: oklch(0.975 0.003 247);
+  --ad-sidebar-foreground: oklch(0.3 0.012 255);
+  --ad-sidebar-primary: oklch(0.5 0.105 172);
+  --ad-sidebar-primary-foreground: oklch(0.99 0.01 172);
+  --ad-sidebar-accent: oklch(0.935 0.006 255);
+  --ad-sidebar-accent-foreground: oklch(0.2 0.012 255);
+  --ad-sidebar-border: oklch(0.917 0.005 255);
+  --ad-sidebar-ring: oklch(0.5 0.105 172);
 }
 
-body:has(.admin-shell) > .theme-toolbar {
+/* 中文注释：深色令牌需在显式 dark 与 system+系统深色两种情况下生效，两处内容保持一致。 */
+:root[data-theme="dark"] {
+  --ad-background: oklch(0.16 0.006 255);
+  --ad-foreground: oklch(0.95 0.004 255);
+  --ad-card: oklch(0.195 0.007 255);
+  --ad-card-foreground: oklch(0.95 0.004 255);
+  --ad-popover: oklch(0.21 0.008 255);
+  --ad-popover-foreground: oklch(0.95 0.004 255);
+  --ad-primary: oklch(0.76 0.12 172);
+  --ad-primary-foreground: oklch(0.2 0.04 172);
+  --ad-secondary: oklch(0.255 0.008 255);
+  --ad-secondary-foreground: oklch(0.95 0.004 255);
+  --ad-muted: oklch(0.245 0.008 255);
+  --ad-muted-foreground: oklch(0.68 0.014 257);
+  --ad-accent: oklch(0.28 0.03 172);
+  --ad-accent-foreground: oklch(0.9 0.06 172);
+  --ad-destructive: oklch(0.68 0.19 22);
+  --ad-success: oklch(0.74 0.14 155);
+  --ad-warning: oklch(0.8 0.14 75);
+  --ad-border: oklch(1 0 0 / 9%);
+  --ad-input: oklch(1 0 0 / 13%);
+  --ad-ring: oklch(0.76 0.12 172);
+  --ad-sidebar: oklch(0.14 0.006 255);
+  --ad-sidebar-foreground: oklch(0.82 0.008 255);
+  --ad-sidebar-primary: oklch(0.76 0.12 172);
+  --ad-sidebar-primary-foreground: oklch(0.2 0.04 172);
+  --ad-sidebar-accent: oklch(0.225 0.008 255);
+  --ad-sidebar-accent-foreground: oklch(0.96 0.004 255);
+  --ad-sidebar-border: oklch(1 0 0 / 8%);
+  --ad-sidebar-ring: oklch(0.76 0.12 172);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --ad-background: oklch(0.16 0.006 255);
+    --ad-foreground: oklch(0.95 0.004 255);
+    --ad-card: oklch(0.195 0.007 255);
+    --ad-card-foreground: oklch(0.95 0.004 255);
+    --ad-popover: oklch(0.21 0.008 255);
+    --ad-popover-foreground: oklch(0.95 0.004 255);
+    --ad-primary: oklch(0.76 0.12 172);
+    --ad-primary-foreground: oklch(0.2 0.04 172);
+    --ad-secondary: oklch(0.255 0.008 255);
+    --ad-secondary-foreground: oklch(0.95 0.004 255);
+    --ad-muted: oklch(0.245 0.008 255);
+    --ad-muted-foreground: oklch(0.68 0.014 257);
+    --ad-accent: oklch(0.28 0.03 172);
+    --ad-accent-foreground: oklch(0.9 0.06 172);
+    --ad-destructive: oklch(0.68 0.19 22);
+    --ad-success: oklch(0.74 0.14 155);
+    --ad-warning: oklch(0.8 0.14 75);
+    --ad-border: oklch(1 0 0 / 9%);
+    --ad-input: oklch(1 0 0 / 13%);
+    --ad-ring: oklch(0.76 0.12 172);
+    --ad-sidebar: oklch(0.14 0.006 255);
+    --ad-sidebar-foreground: oklch(0.82 0.008 255);
+    --ad-sidebar-primary: oklch(0.76 0.12 172);
+    --ad-sidebar-primary-foreground: oklch(0.2 0.04 172);
+    --ad-sidebar-accent: oklch(0.225 0.008 255);
+    --ad-sidebar-accent-foreground: oklch(0.96 0.004 255);
+    --ad-sidebar-border: oklch(1 0 0 / 8%);
+    --ad-sidebar-ring: oklch(0.76 0.12 172);
+  }
+}
+
+@theme inline {
+  --font-sans: var(--ad-font-sans);
+  --font-mono: var(--ad-font-mono);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--ad-background);
+  --color-foreground: var(--ad-foreground);
+  --color-card: var(--ad-card);
+  --color-card-foreground: var(--ad-card-foreground);
+  --color-popover: var(--ad-popover);
+  --color-popover-foreground: var(--ad-popover-foreground);
+  --color-primary: var(--ad-primary);
+  --color-primary-foreground: var(--ad-primary-foreground);
+  --color-secondary: var(--ad-secondary);
+  --color-secondary-foreground: var(--ad-secondary-foreground);
+  --color-muted: var(--ad-muted);
+  --color-muted-foreground: var(--ad-muted-foreground);
+  --color-accent: var(--ad-accent);
+  --color-accent-foreground: var(--ad-accent-foreground);
+  --color-destructive: var(--ad-destructive);
+  --color-success: var(--ad-success);
+  --color-warning: var(--ad-warning);
+  --color-border: var(--ad-border);
+  --color-input: var(--ad-input);
+  --color-ring: var(--ad-ring);
+  --color-sidebar: var(--ad-sidebar);
+  --color-sidebar-foreground: var(--ad-sidebar-foreground);
+  --color-sidebar-primary: var(--ad-sidebar-primary);
+  --color-sidebar-primary-foreground: var(--ad-sidebar-primary-foreground);
+  --color-sidebar-accent: var(--ad-sidebar-accent);
+  --color-sidebar-accent-foreground: var(--ad-sidebar-accent-foreground);
+  --color-sidebar-border: var(--ad-sidebar-border);
+  --color-sidebar-ring: var(--ad-sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  code {
+    @apply font-mono;
+  }
+}
+
+/*
+ * 中文注释：以下两条刻意不放入 @layer —— globals.css 的 body 与 .theme-toolbar 规则未分层，
+ * 分层规则无论优先级高低都会输给它们。后台背景、字体需覆盖公开页的渐变，弹层挂在 body 下也能继承。
+ */
+body:has([data-admin-root]) {
+  background: var(--ad-background);
+  color: var(--ad-foreground);
+  font-family: var(--ad-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 中文注释：根布局的全局主题工具条在后台由顶栏内的切换器替代。 */
+body:has([data-admin-root]) > .theme-toolbar {
   display: none;
-}
-
-.admin-shell .admin-sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  height: 100dvh;
-  padding: 26px 18px 20px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 32px;
-  overflow-y: auto;
-  color: var(--admin-sidebar-text);
-  background: var(--admin-sidebar);
-  border: 0;
-}
-
-.admin-sidebar-top {
-  display: grid;
-  gap: 42px;
-}
-
-.admin-shell .admin-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  padding: 0 8px;
-  color: var(--admin-sidebar-text);
-  text-decoration: none;
-  border: 0;
-}
-
-.admin-brand-mark {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 auto;
-  border: 1px solid rgba(237, 243, 240, 0.24);
-  border-radius: 11px;
-}
-
-.admin-brand-mark::before,
-.admin-brand-mark::after,
-.admin-brand-mark > span {
-  content: "";
-  position: absolute;
-  background: var(--admin-accent);
-}
-
-.admin-brand-mark::before {
-  width: 16px;
-  height: 4px;
-  left: 8px;
-  top: 9px;
-}
-
-.admin-brand-mark::after {
-  width: 4px;
-  height: 14px;
-  right: 8px;
-  bottom: 8px;
-}
-
-.admin-brand-mark > span {
-  width: 8px;
-  height: 8px;
-  left: 8px;
-  bottom: 8px;
-  border-radius: 2px;
-  opacity: 0.56;
-}
-
-.admin-brand strong,
-.admin-brand small {
-  display: block;
-}
-
-.admin-brand strong {
-  font-size: 15px;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-}
-
-.admin-brand small {
-  margin-top: 5px;
-  color: var(--admin-sidebar-muted);
-  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
-  letter-spacing: 0.16em;
-}
-
-.admin-shell .admin-nav {
-  position: relative;
-  display: grid;
-  gap: 4px;
-  padding-top: 24px;
-}
-
-.admin-shell .admin-nav::before {
-  content: "WORKSPACE";
-  position: absolute;
-  top: 0;
-  left: 12px;
-  color: var(--admin-sidebar-muted);
-  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 9px;
-  letter-spacing: 0.18em;
-}
-
-.admin-shell .admin-nav-link {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-height: 42px;
-  padding: 0 12px;
-  color: var(--admin-sidebar-muted);
-  border: 1px solid transparent;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 560;
-  text-decoration: none;
-  transition: color 240ms cubic-bezier(0.16, 1, 0.3, 1), background 240ms cubic-bezier(0.16, 1, 0.3, 1), transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.admin-shell .admin-nav-link:hover {
-  color: var(--admin-sidebar-text);
-  background: rgba(237, 243, 240, 0.055);
-  border-color: transparent;
-}
-
-.admin-shell .admin-nav-link:active {
-  transform: translateY(1px);
-}
-
-.admin-shell .admin-nav-link[aria-current="page"] {
-  color: var(--admin-sidebar-text);
-  background: rgba(237, 243, 240, 0.09);
-  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.1);
-}
-
-.admin-shell .admin-nav-link[aria-current="page"]::after {
-  content: "";
-  position: absolute;
-  right: 10px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--admin-accent);
-}
-
-.admin-nav-icon {
-  width: 17px;
-  height: 17px;
-  flex: 0 0 auto;
-}
-
-.admin-sidebar-footer {
-  display: grid;
-  gap: 14px;
-}
-
-.admin-instance-status {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 13px 12px;
-  border-top: 1px solid rgba(237, 243, 240, 0.12);
-  border-bottom: 1px solid rgba(237, 243, 240, 0.12);
-}
-
-.admin-instance-status > svg {
-  margin-top: 1px;
-  color: var(--admin-accent);
-}
-
-.admin-instance-status strong,
-.admin-instance-status small {
-  display: block;
-}
-
-.admin-instance-status strong {
-  color: var(--admin-sidebar-text);
-  font-size: 11px;
-  line-height: 1.3;
-}
-
-.admin-instance-status small {
-  margin-top: 4px;
-  color: var(--admin-sidebar-muted);
-  font-size: 10px;
-}
-
-.admin-sidebar-tools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.admin-theme-switcher {
-  display: inline-grid;
-  grid-template-columns: repeat(3, 30px);
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid rgba(237, 243, 240, 0.12);
-  border-radius: 9px;
-}
-
-.admin-theme-switcher button {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  color: var(--admin-sidebar-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: color 180ms ease, background 180ms ease, transform 180ms ease;
-}
-
-.admin-theme-switcher button:hover,
-.admin-theme-switcher button[aria-pressed="true"] {
-  color: var(--admin-sidebar-text);
-  background: rgba(237, 243, 240, 0.1);
-}
-
-.admin-theme-switcher button:active {
-  transform: scale(0.96);
-}
-
-.admin-theme-switcher button:disabled {
-  cursor: wait;
-  opacity: 0.5;
-}
-
-.admin-account-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--admin-sidebar-muted);
-  font-size: 11px;
-  text-decoration: none;
-  transition: color 180ms ease;
-}
-
-.admin-account-link:hover {
-  color: var(--admin-sidebar-text);
-}
-
-.admin-shell .admin-content {
-  min-width: 0;
-  padding: clamp(32px, 4vw, 58px);
-  background: var(--admin-canvas);
-}
-
-.admin-content-inner {
-  width: min(100%, 1420px);
-  margin: 0 auto;
-}
-
-.admin-shell .admin-page {
-  display: grid;
-  gap: 26px;
-}
-
-.admin-shell .admin-page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 28px;
-  padding-bottom: 26px;
-  border-bottom: 1px solid var(--admin-line);
-}
-
-.admin-eyebrow,
-.admin-section-kicker {
-  margin: 0 0 9px;
-  color: var(--admin-accent);
-  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.admin-shell .admin-page-title {
-  margin: 0;
-  color: var(--admin-text);
-  font-size: clamp(30px, 3vw, 40px);
-  font-weight: 670;
-  line-height: 1.04;
-  letter-spacing: -0.045em;
-}
-
-.admin-shell .admin-page-description {
-  max-width: 620px;
-  margin: 11px 0 0;
-  color: var(--admin-muted);
-  font-size: 14px;
-  line-height: 1.75;
-}
-
-.admin-shell .admin-actions-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-
-.admin-shell .admin-btn {
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 14px;
-  color: var(--admin-text);
-  background: var(--admin-surface-strong);
-  border: 1px solid var(--admin-line);
-  border-radius: 10px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 220ms cubic-bezier(0.16, 1, 0.3, 1), background 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.admin-shell .admin-btn:hover {
-  color: var(--admin-accent-strong);
-  border-color: var(--admin-line-strong);
-}
-
-.admin-shell .admin-btn:active {
-  transform: translateY(1px) scale(0.99);
-}
-
-.admin-shell .admin-btn-primary {
-  color: var(--on-primary);
-  background: var(--admin-accent);
-  border-color: var(--admin-accent);
-}
-
-.admin-shell .admin-btn-primary:hover {
-  color: var(--on-primary);
-  background: var(--admin-accent-strong);
-  border-color: var(--admin-accent-strong);
-}
-
-.admin-shell .admin-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.52;
-}
-
-.admin-shell :focus-visible {
-  outline: 2px solid var(--admin-accent);
-  outline-offset: 3px;
 }
