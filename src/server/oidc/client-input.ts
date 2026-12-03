@@ -16,6 +16,7 @@ export const clientInputSchema = z.object({
     .refine((uris) => uris.length > 0 && uris.length <= 20 && uris.every(validRedirect), "invalid_redirect_uris"),
   scopes: z.string().trim().min(1).max(1000).default("openid profile email"),
   trusted: z.boolean().default(true),
-  allowedUserIds: z.array(z.string().min(1).max(200)).max(1000).nullable().default([]),
+  // 中文注释：普通 OAuth 客户端默认允许所有有效账号；单用户应用必须显式选择指定账号。
+  allowedUserIds: z.array(z.string().min(1).max(200)).max(1000).nullable().default(null),
   status: z.enum(["active", "disabled"]).default("active"),
 });

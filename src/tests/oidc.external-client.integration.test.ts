@@ -247,14 +247,14 @@ describe("外部系统 OIDC 接入", () => {
     expect(await service.findAccessToken(issued.accessToken)).toBeNull();
   });
 
-  it("管理接口隐藏 secret 摘要，创建默认拒绝访问，拦截非法回调和跨站写入", async () => {
+  it("管理接口隐藏 secret 摘要，创建默认允许有效账号，拦截非法回调和跨站写入", async () => {
     const config = { appName: "Promise", redirectUris: redirectUri };
     const request = (body: unknown, origin = issuer) => new Request(`${issuer}/api/admin/clients`, {
       method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(body) });
     const created = await clients.POST(request(config));
     expect(created.status).toBe(200);
     const body = await created.json();
-    expect(body.item.allowedUserIds).toBe("[]");
+    expect(body.item.allowedUserIds).toBeNull();
     expect(body.item.clientSecret).toBeUndefined();
     expect(body.clientSecret).toBeTruthy();
     const listed = await (await clients.GET(new Request(`${issuer}/api/admin/clients`))).json();

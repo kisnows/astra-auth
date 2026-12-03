@@ -28,7 +28,6 @@ import {
   Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -50,6 +49,7 @@ type OAuthClientItem = {
 
 type UserOption = { id: string; name: string; email: string; isDisabled: boolean };
 type SecretReveal = { clientId: string; secret: string; appName: string; kind: "create" | "rotate" };
+type AccessMode = "all_active_users" | "selected_users";
 
 const emptyForm = { appName: "", loginDescription: "", redirectUris: "", scopes: "openid profile email" };
 
@@ -90,7 +90,7 @@ export default function AdminClientsPage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingClientId, setEditingClientId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
-  const [allUsers, setAllUsers] = useState(false);
+  const [accessMode, setAccessMode] = useState<AccessMode>("all_active_users");
   const [allowedUserIds, setAllowedUserIds] = useState<string[]>([]);
   const [status, setStatus] = useState("active");
   const [userFilter, setUserFilter] = useState("");
@@ -161,7 +161,7 @@ export default function AdminClientsPage() {
   function openCreate() {
     setEditingClientId(null);
     setForm(emptyForm);
-    setAllUsers(false);
+    setAccessMode("all_active_users");
     setAllowedUserIds([]);
     setStatus("active");
     setUserFilter("");
@@ -173,7 +173,7 @@ export default function AdminClientsPage() {
   function openEdit(item: OAuthClientItem) {
     setEditingClientId(item.clientId);
     setForm({ appName: item.appName, loginDescription: item.loginDescription ?? "", redirectUris: splitUris(item.redirectUris).join("\n"), scopes: item.scopes });
-    setAllUsers(item.allowedUserIds === null);
+    setAccessMode(item.allowedUserIds === null ? "all_active_users" : "selected_users");
     setAllowedUserIds(parseAllowed(item.allowedUserIds));
     setStatus(item.status);
     setUserFilter("");
@@ -206,7 +206,7 @@ export default function AdminClientsPage() {
           scopes: form.scopes,
           trusted: true,
           clientId: editingClientId,
-          allowedUserIds: allUsers ? null : allowedUserIds,
+          allowedUserIds: accessMode === "all_active_users" ? null : allowedUserIds,
           status,
         }),
       });
@@ -463,14 +463,17 @@ export default function AdminClientsPage() {
 
             <fieldset className="grid gap-3">
               <legend className="mb-2 text-sm font-medium">允许访问的账号</legend>
-              <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="client-all-users">账号中心的所有用户</Label>
-                  <p className="text-xs text-muted-foreground">关闭后仅下方勾选的账号可以登录此应用。</p>
-                </div>
-                <Switch id="client-all-users" checked={allUsers} onCheckedChange={setAllUsers} />
-              </div>
-              {!allUsers ? (
+              <Select value={accessMode} onValueChange={(value) => setAccessMode(value as AccessMode)}>
+                <SelectTrigger aria-label="登录范围"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all_active_users">所有有效账号</SelectItem>
+                  <SelectItem value="selected_users">指定账号</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {accessMode === "all_active_users" ? "所有未停用且通过统一登录验证的账号都可以进入应用，业务权限由应用自身管理。" : "只有下方明确选择的账号可以进入应用。适用于单用户或高敏感应用。"}
+              </p>
+              {accessMode === "selected_users" ? (
                 <div className="overflow-hidden rounded-lg border">
                   <div className="flex items-center gap-2 border-b bg-muted/40 px-3 py-2">
                     <Search className="size-3.5 text-muted-foreground" />
@@ -500,7 +503,7 @@ export default function AdminClientsPage() {
                   </ScrollArea>
                 </div>
               ) : null}
-              {!allUsers && allowedUserIds.length === 0 ? (
+              {accessMode === "selected_users" && allowedUserIds.length === 0 ? (
                 <p className="flex items-center gap-1.5 text-xs text-warning"><TriangleAlert className="size-3.5" />未选择账号时，任何人都无法登录此应用。</p>
               ) : null}
               <p className="text-xs text-muted-foreground">撤销授权会阻止重新登录；业务系统须复核会话才能及时终止已有访问。</p>
