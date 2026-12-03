@@ -5,7 +5,7 @@
   "scripts": {
     "predev": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/bootstrap-auth.mjs",
     "dev": "next dev -p 4300",
-    "build": "next build",
+    "build": "next build --webpack",
     "prestart": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/bootstrap-auth.mjs",
     "start": "next start",
     "hash:password": "node scripts/hash-password.mjs",
