@@ -46,8 +46,12 @@ if [[ ! "$archive_name" =~ ^[A-Za-z0-9._-]+\.tgz$ ]]; then
   exit 1
 fi
 checksum="$(sha256sum -- "$AUTH_BACKUP_ARCHIVE" | awk '{print $1}')"
-install -m 0600 -- "$AUTH_BACKUP_ARCHIVE" \
-  "$RACKNERD_STANDBY_DIR/snapshots/$archive_name"
+snapshot_path="$RACKNERD_STANDBY_DIR/snapshots/$archive_name"
+if [[ "$(realpath -- "$AUTH_BACKUP_ARCHIVE")" != "$(realpath -- "$snapshot_path" 2>/dev/null || true)" ]]; then
+  install -m 0600 -- "$AUTH_BACKUP_ARCHIVE" "$snapshot_path"
+else
+  chmod 0600 -- "$snapshot_path"
+fi
 printf '%s  %s\n' "$checksum" "$archive_name" > \
   "$RACKNERD_STANDBY_DIR/snapshots/$archive_name.sha256"
 chmod 0600 -- "$RACKNERD_STANDBY_DIR/snapshots/$archive_name.sha256"

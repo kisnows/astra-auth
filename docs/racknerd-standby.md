@@ -15,7 +15,7 @@
 发布人员完成 CI artifact 校验和 `dmit` 部署后，必须继续完成以下步骤，才算发布闭环。
 
 1. 在 `dmit` 执行生产备份并确认 SQLite integrity check。
-2. 使用 `scripts/racknerd-standby-sync.sh` 将该备份通过 SSH 复制到 RackNerd。脚本先写入 `.partial` 文件，传输完成后在远端重新计算 SHA-256，再原子改名。校验失败时保留上一次完整快照。
+2. 使用 `scripts/racknerd-standby-sync.sh` 将该备份通过固定 host key、独立私钥和 `internal-sftp` chroot 复制到 RackNerd。脚本先写入 `.partial` 文件，再通过 SFTP 回读并在 dmit 计算 SHA-256。只有校验通过才顺序原子改名发布清单和归档，校验失败时保留上一次完整快照。同步账号没有远端 shell，也不能读取生产 secrets。
 3. 在 RackNerd 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，核对 OCI source、revision 和架构，并保存备份归档。脚本不会启动容器。
 4. 在私有运维路径执行 SQLite integrity、备份清单和镜像 revision 检查。公网入口、生产 issuer 和 DNS 不应因温备发布而改变。
 5. 记录两台主机的 commit、镜像 ID、备份 SHA-256、同步时间和最近一次 staging 验收结果。
@@ -33,14 +33,16 @@ AUTH_BACKUP_SOURCE=/var/backups/astra-auth/astra-auth-<timestamp>.tgz
 RACKNERD_SSH_TARGET=astra-auth-sync@<racknerd-host>
 RACKNERD_SSH_PORT=<ssh-port>
 RACKNERD_KNOWN_HOSTS=/etc/astra-auth/racknerd-known_hosts
-RACKNERD_STANDBY_DIR=/opt/astra-auth-standby
+RACKNERD_HOST_KEY_ALIAS='[23.95.248.132]:46065'
+RACKNERD_SSH_IDENTITY=/etc/astra-auth/racknerd_sync_ed25519
+RACKNERD_SFTP_DIR=/snapshots
 ```
 
-任务应先生成新的 `.tgz`，再执行同步。同步成功后写入最后成功时间、源归档时间、归档文件名和 SHA-256。同步失败不能删除或覆盖上一次成功快照。RPO 由定时周期决定，切换时必须在收据中记录实际最后同步时间。
+任务应先生成新的 `.tgz`，再执行同步。RackNerd 的 `astra-auth-sync` 用户使用 `ChrootDirectory /opt/astra-auth-standby` 和 `ForceCommand internal-sftp -d /snapshots`，所以脚本中的 `/snapshots` 是 chroot 内路径。同步成功后写入最后成功时间、源归档时间、归档文件名和 SHA-256。同步失败不能删除或覆盖上一次成功快照。RPO 由定时周期决定，切换时必须在收据中记录实际最后同步时间。
 
 定时器应在 `dmit` 上运行，不能在 RackNerd 上反向拉取生产数据库。RackNerd 只接收由 `dmit` 推送的完整归档，避免备用节点成为第二个 SQLite writer。
 
-推荐在 `dmit` 使用一个 root-only wrapper。wrapper 先调用现有 `/opt/astra-auth/tools/backup.sh`，从该次备份的明确输出中取得归档路径，再设置 `AUTH_BACKUP_SOURCE` 调用同步脚本。不要用“目录中最新文件”猜测备份，也不要把密码或密钥写进 unit。
+推荐在 `dmit` 使用仓库中的 `scripts/backup-and-sync-racknerd.sh` root-only wrapper。wrapper 先调用现有 `/opt/astra-auth/tools/backup.sh`，从该次备份的明确输出中取得归档路径，再设置 `AUTH_BACKUP_SOURCE` 调用同步脚本。不要用“目录中最新文件”猜测备份，也不要把密码或密钥写进 unit。
 
 定时器模板如下。`ExecStart` 指向 wrapper，具体的备份输出解析和失败告警由部署环境实现。
 
