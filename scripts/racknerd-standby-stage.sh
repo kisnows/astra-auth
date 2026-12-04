@@ -50,8 +50,8 @@ standby_real="$(realpath -- "$RACKNERD_STANDBY_DIR")"
 snapshot_dir="$standby_real/snapshots"
 snapshot_dir_real="$(realpath -- "$snapshot_dir" 2>/dev/null || true)"
 archive_real="$(realpath -- "$AUTH_BACKUP_ARCHIVE" 2>/dev/null || true)"
-if [[ -z "$snapshot_dir_real" || "$snapshot_dir_real" != "$snapshot_dir" || -z "$archive_real" || "$(dirname -- "$archive_real")" != "$snapshot_dir_real" || -L "$AUTH_BACKUP_ARCHIVE" || ! -f "$AUTH_BACKUP_ARCHIVE" ]]; then
-  printf 'backup archive must be a regular file inside the standby snapshots directory\n' >&2
+if [[ -z "$snapshot_dir_real" || "$snapshot_dir_real" != "$snapshot_dir" || -z "$archive_real" || -L "$AUTH_BACKUP_ARCHIVE" || ! -f "$AUTH_BACKUP_ARCHIVE" ]]; then
+  printf 'backup archive must be a regular file and the standby snapshots directory must resolve safely\n' >&2
   exit 1
 fi
 verified_dir="$RACKNERD_STANDBY_DIR/verified-snapshots"
