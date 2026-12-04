@@ -137,6 +137,8 @@ GET https://auth.yuanqi.app/api/health -> 200
 
 ## RackNerd 备用节点
 
+详细的同步协议、真实测试和故障切换步骤见 [RackNerd AstraAuth 温备与故障切换](racknerd-standby.md)。每次发布都必须完成 dmit 部署、RackNerd 镜像 staging 和最新 Auth 归档同步，才能关闭发布记录。
+
 RackNerd 采用冷备用或热 standby 模式，不能与 `dmit` 形成双主写入。备用节点不直接绑定 `auth.yuanqi.app` 主入口，也不接收生产写请求。
 
 备用部署必须具备：
@@ -150,7 +152,7 @@ RackNerd 采用冷备用或热 standby 模式，不能与 `dmit` 形成双主写
 
 切换前必须先停止 `dmit` 的 Auth 写入，完成最后一次数据库和配置同步，再启动 RackNerd。恢复时保留原 issuer、用户 ID、client ID、signing key 和回调契约。切换完成后需要运行部署校验、OIDC discovery、管理员登录和至少一个接入应用的真实回调验收。
 
-RackNerd 备用节点的主机、磁盘、HTTPS、DNS 和实时同步能力在单独的灾备变更中核实。完成核实前，不能把备用节点标记为已接管生产。
+RackNerd 备用节点的主机、磁盘、HTTPS、DNS 和实时同步能力在单独的灾备变更中核实。完成核实前，不能把备用节点标记为已接管生产。任何发布脚本或定时任务都必须保留 `.partial` 传输文件的校验与原子改名行为，并保留上一份完整快照。
 
 ## 当前已验证发布
 
