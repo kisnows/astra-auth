@@ -31,11 +31,15 @@ jobs:
           set -euo pipefail
           revision=$(git rev-parse HEAD)
           image="astra-auth:$revision"
+          source="https://github.com/kisnows/astra-auth"
           mkdir -p output/image
-          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$revision" -t "$image" .
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$source" \
+            --label "org.opencontainers.image.revision=$revision" \
+            -t "$image" .
           docker save "$image" | gzip > "output/image/astra-auth-$revision.tar.gz"
           printf '%s\n' "$revision" > output/image/revision.txt
-          docker image inspect "$image" --format '{{json .}}' | jq '{imageId:.Id, revision:.Config.Labels["org.opencontainers.image.revision"], os:.Os, architecture:.Architecture}' > output/image/image-metadata.json
+          docker image inspect "$image" --format '{{json .}}' | jq '{imageId:.Id, source:.Config.Labels["org.opencontainers.image.source"], revision:.Config.Labels["org.opencontainers.image.revision"], os:.Os, architecture:.Architecture}' > output/image/image-metadata.json
           (cd output/image && sha256sum *.tar.gz revision.txt image-metadata.json > SHA256SUMS)
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4

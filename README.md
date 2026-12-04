@@ -49,6 +49,7 @@ Compose 默认只在宿主机回环地址 33000 端口提供服务，由你自�
 ## 协议与文档
 
 - [认证、数据与发布契约](docs/auth-contract.md)
+- [发布与生产部署手册](docs/release-runbook.md)
 - [第三方登录配置](docs/upstream-login.md)
 - [第三方配置模板](docs/upstream-providers.example.json)
 - [提取来源与兼容说明](docs/extraction.md)
