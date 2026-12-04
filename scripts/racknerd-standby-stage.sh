@@ -46,15 +46,26 @@ if [[ ! "$archive_name" =~ ^[A-Za-z0-9._-]+\.tgz$ ]]; then
   exit 1
 fi
 checksum="$(sha256sum -- "$AUTH_BACKUP_ARCHIVE" | awk '{print $1}')"
-snapshot_path="$RACKNERD_STANDBY_DIR/snapshots/$archive_name"
-if [[ "$(realpath -- "$AUTH_BACKUP_ARCHIVE")" != "$(realpath -- "$snapshot_path" 2>/dev/null || true)" ]]; then
-  install -m 0600 -- "$AUTH_BACKUP_ARCHIVE" "$snapshot_path"
-else
-  chmod 0600 -- "$snapshot_path"
+standby_real="$(realpath -- "$RACKNERD_STANDBY_DIR")"
+snapshot_dir="$standby_real/snapshots"
+snapshot_dir_real="$(realpath -- "$snapshot_dir" 2>/dev/null || true)"
+archive_real="$(realpath -- "$AUTH_BACKUP_ARCHIVE" 2>/dev/null || true)"
+if [[ -z "$snapshot_dir_real" || "$snapshot_dir_real" != "$snapshot_dir" || -z "$archive_real" || "$(dirname -- "$archive_real")" != "$snapshot_dir_real" || -L "$AUTH_BACKUP_ARCHIVE" || ! -f "$AUTH_BACKUP_ARCHIVE" ]]; then
+  printf 'backup archive must be a regular file inside the standby snapshots directory\n' >&2
+  exit 1
 fi
-printf '%s  %s\n' "$checksum" "$archive_name" > \
-  "$RACKNERD_STANDBY_DIR/snapshots/$archive_name.sha256"
-chmod 0600 -- "$RACKNERD_STANDBY_DIR/snapshots/$archive_name.sha256"
+verified_dir="$RACKNERD_STANDBY_DIR/verified-snapshots"
+mkdir -p -- "$verified_dir"
+chmod 0700 -- "$verified_dir"
+snapshot_path="$verified_dir/$archive_name"
+manifest_path="$verified_dir/$archive_name.sha256"
+if [[ -e "$snapshot_path" || -L "$snapshot_path" || -e "$manifest_path" || -L "$manifest_path" ]]; then
+  printf 'verified backup already exists for %s\n' "$archive_name" >&2
+  exit 1
+fi
+install -m 0600 -- "$AUTH_BACKUP_ARCHIVE" "$snapshot_path"
+printf '%s  %s\n' "$checksum" "$archive_name" > "$manifest_path"
+chmod 0600 -- "$manifest_path"
 printf '%s\n' "$EXPECTED_REVISION" > \
   "$RACKNERD_STANDBY_DIR/releases/$EXPECTED_REVISION.revision"
 printf 'staged revision=%s backup=%s sha256=%s; container not started\n' \

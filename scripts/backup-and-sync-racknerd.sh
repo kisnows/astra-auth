@@ -39,31 +39,32 @@ if [[ "$archive_count" != 1 ]]; then
   exit 1
 fi
 archive_path="$(sed -n 's/^archive=//p' "$log_path")"
-archive_name="$(basename -- "$archive_path")"
-if [[ "$(dirname -- "$archive_path")" != /var/backups/astra-auth || ! "$archive_name" =~ ^[A-Za-z0-9._-]+\.tgz$ || ! -f "$archive_path" ]]; then
+archive_real="$(realpath -- "$archive_path" 2>/dev/null || true)"
+archive_name="$(basename -- "$archive_real")"
+if [[ -z "$archive_real" || "$(dirname -- "$archive_real")" != /var/backups/astra-auth || ! "$archive_name" =~ ^[A-Za-z0-9._-]+\.tgz$ || ! -f "$archive_real" ]]; then
   printf 'backup archive path is outside the expected directory\n' >&2
   exit 1
 fi
 
-checksum="$(sha256sum -- "$archive_path" | awk '{print $1}')"
+checksum="$(sha256sum -- "$archive_real" | awk '{print $1}')"
 if [[ ! "$checksum" =~ ^[0-9a-f]{64}$ ]]; then
   printf 'backup archive checksum is invalid\n' >&2
   exit 1
 fi
 
-AUTH_BACKUP_SOURCE="$archive_path" "$sync_script"
+AUTH_BACKUP_SOURCE="$archive_real" "$sync_script"
 
 timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cat > "$receipt_path" <<EOF
 {
   "completedAt": "$timestamp",
-  "archive": "$archive_path",
+  "archive": "$archive_real",
   "sha256": "$checksum",
   "target": "$RACKNERD_SSH_TARGET",
-  "remotePath": "$RACKNERD_SFTP_DIR/$(basename -- "$archive_path")",
+  "remotePath": "$RACKNERD_SFTP_DIR/$(basename -- "$archive_real")",
   "transport": "internal-sftp-chroot",
   "hostKeyAlias": "$RACKNERD_HOST_KEY_ALIAS"
 }
 EOF
 chmod 0600 "$receipt_path"
-printf 'backup_and_sync archive=%s sha256=%s\n' "$archive_path" "$checksum"
+printf 'backup_and_sync archive=%s sha256=%s\n' "$archive_real" "$checksum"

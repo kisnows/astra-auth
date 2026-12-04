@@ -15,8 +15,8 @@
 发布人员完成 CI artifact 校验和 `dmit` 部署后，必须继续完成以下步骤，才算发布闭环。
 
 1. 在 `dmit` 执行生产备份并确认 SQLite integrity check。
-2. 使用 `scripts/racknerd-standby-sync.sh` 将该备份通过固定 host key、独立私钥和 `internal-sftp` chroot 复制到 RackNerd。脚本先写入 `.partial` 文件，再通过 SFTP 回读并在 dmit 计算 SHA-256。只有校验通过才顺序原子改名发布清单和归档，校验失败时保留上一次完整快照。同步账号没有远端 shell，也不能读取生产 secrets。
-3. 在 RackNerd 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，核对 OCI source、revision 和架构，并保存备份归档。脚本不会启动容器。
+2. 使用 `scripts/racknerd-standby-sync.sh` 将该备份通过固定 host key、独立私钥和 `internal-sftp` chroot 复制到 RackNerd。脚本先写入 `.partial` 文件，再通过 SFTP 回读并在 dmit 计算 SHA-256。只有校验通过才顺序原子改名发布归档和清单，失败时只清理本次临时文件，保留所有完整快照。同步账号没有远端 shell，也不能读取生产 secrets。
+3. 在 RackNerd 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，核对 OCI source、revision 和架构，并将备份复制到 root-only 的 `verified-snapshots` 目录。脚本不会启动容器，也不会直接向受限 SFTP 可写目录写入校验文件。
 4. 在私有运维路径执行 SQLite integrity、备份清单和镜像 revision 检查。公网入口、生产 issuer 和 DNS 不应因温备发布而改变。
 5. 记录两台主机的 commit、镜像 ID、备份 SHA-256、同步时间和最近一次 staging 验收结果。
 

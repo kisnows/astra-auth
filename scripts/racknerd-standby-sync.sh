@@ -82,8 +82,6 @@ cleanup() {
   {
     printf 'rm %s\n' "$remote_tmp"
     printf 'rm %s\n' "$remote_manifest_tmp"
-    printf 'rm %s\n' "$remote_archive"
-    printf 'rm %s\n' "$remote_manifest"
   } > "$batch"
   sftp "${sftp_args[@]}" -b "$batch" "$RACKNERD_SSH_TARGET" >/dev/null 2>&1 || true
   rm -f -- "$batch" "${tmp_files[@]:-}"
@@ -137,14 +135,15 @@ manifest_upload_batch="$(make_batch)"
 } > "$manifest_upload_batch"
 run_batch "$manifest_upload_batch" >/dev/null
 
-# Publish the manifest first and the archive second. A reader must require
-# both final files, so a failed second rename cannot look like a valid backup.
+# Publish the archive first and the manifest second. A reader must require
+# both final files. Failed runs only clean temporary files and never remove an
+# existing or newly published final snapshot.
 publish_batch="$(make_batch)"
 {
-  printf 'rename %s %s\n' "$remote_manifest_tmp" "$remote_manifest"
   printf 'rename %s %s\n' "$remote_tmp" "$remote_archive"
-  printf 'chmod 600 %s\n' "$remote_manifest"
   printf 'chmod 600 %s\n' "$remote_archive"
+  printf 'rename %s %s\n' "$remote_manifest_tmp" "$remote_manifest"
+  printf 'chmod 600 %s\n' "$remote_manifest"
 } > "$publish_batch"
 run_batch "$publish_batch" >/dev/null
 
