@@ -38,7 +38,7 @@ RACKNERD_SSH_IDENTITY=/etc/astra-auth/racknerd_sync_ed25519
 RACKNERD_SFTP_DIR=/snapshots
 ```
 
-任务应先生成新的 `.tgz`，再执行同步。RackNerd 的 `astra-auth-sync` 用户使用 `ChrootDirectory /opt/astra-auth-standby` 和 `ForceCommand internal-sftp -d /snapshots`，所以脚本中的 `/snapshots` 是 chroot 内路径。同步成功后写入最后成功时间、源归档时间、归档文件名和 SHA-256。同步失败不能删除或覆盖上一次成功快照。RPO 由定时周期决定，切换时必须在收据中记录实际最后同步时间。
+任务应先生成新的 `.tgz`，再执行同步。RackNerd 的 `astra-auth-sync` 用户使用 `ChrootDirectory /opt/astra-auth-standby` 和 `ForceCommand internal-sftp -d /snapshots -u 077`，所以脚本中的 `/snapshots` 是 chroot 内路径。同步脚本还会在每次上传和最终改名后显式执行 `chmod 600`，不能依赖 sshd 的默认 umask。同步成功后写入最后成功时间、源归档时间、归档文件名和 SHA-256。同步失败不能删除或覆盖上一次成功快照。RPO 由定时周期决定，切换时必须在收据中记录实际最后同步时间。
 
 定时器应在 `dmit` 上运行，不能在 RackNerd 上反向拉取生产数据库。RackNerd 只接收由 `dmit` 推送的完整归档，避免备用节点成为第二个 SQLite writer。
 

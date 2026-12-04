@@ -39,7 +39,8 @@ if [[ "$archive_count" != 1 ]]; then
   exit 1
 fi
 archive_path="$(sed -n 's/^archive=//p' "$log_path")"
-if [[ "$archive_path" != /var/backups/astra-auth/*.tgz || ! -f "$archive_path" ]]; then
+archive_name="$(basename -- "$archive_path")"
+if [[ "$(dirname -- "$archive_path")" != /var/backups/astra-auth || ! "$archive_name" =~ ^[A-Za-z0-9._-]+\.tgz$ || ! -f "$archive_path" ]]; then
   printf 'backup archive path is outside the expected directory\n' >&2
   exit 1
 fi

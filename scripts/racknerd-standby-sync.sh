@@ -61,6 +61,7 @@ remote_archive="$RACKNERD_SFTP_DIR/$archive_name"
 remote_manifest="$RACKNERD_SFTP_DIR/$archive_name.sha256"
 
 tmp_files=()
+sync_succeeded=0
 make_batch() {
   local batch
   batch="$(mktemp)"
@@ -73,15 +74,21 @@ run_batch() {
 }
 cleanup() {
   local batch
+  if [[ "$sync_succeeded" == 1 ]]; then
+    rm -f -- "${tmp_files[@]:-}"
+    return
+  fi
   batch="$(mktemp)"
   {
     printf 'rm %s\n' "$remote_tmp"
     printf 'rm %s\n' "$remote_manifest_tmp"
+    printf 'rm %s\n' "$remote_archive"
+    printf 'rm %s\n' "$remote_manifest"
   } > "$batch"
   sftp "${sftp_args[@]}" -b "$batch" "$RACKNERD_SSH_TARGET" >/dev/null 2>&1 || true
   rm -f -- "$batch" "${tmp_files[@]:-}"
 }
-trap cleanup ERR
+trap cleanup EXIT
 
 # Refuse to overwrite a snapshot or any in-progress transfer. This check is
 # deliberately separate from upload because the restricted account has no
@@ -102,7 +109,10 @@ for remote_path in "$remote_tmp" "$remote_manifest_tmp" "$remote_archive" "$remo
 done
 
 upload_batch="$(make_batch)"
-printf 'put %s %s\n' "$AUTH_BACKUP_SOURCE" "$remote_tmp" > "$upload_batch"
+{
+  printf 'put -p %s %s\n' "$AUTH_BACKUP_SOURCE" "$remote_tmp"
+  printf 'chmod 600 %s\n' "$remote_tmp"
+} > "$upload_batch"
 run_batch "$upload_batch" >/dev/null
 
 # Read the uploaded .partial file back through SFTP before publishing it.
@@ -121,7 +131,10 @@ manifest_path="$(mktemp)"
 tmp_files+=("$manifest_path")
 printf '%s  %s\n' "$checksum" "$archive_name" > "$manifest_path"
 manifest_upload_batch="$(make_batch)"
-printf 'put %s %s\n' "$manifest_path" "$remote_manifest_tmp" > "$manifest_upload_batch"
+{
+  printf 'put -p %s %s\n' "$manifest_path" "$remote_manifest_tmp"
+  printf 'chmod 600 %s\n' "$remote_manifest_tmp"
+} > "$manifest_upload_batch"
 run_batch "$manifest_upload_batch" >/dev/null
 
 # Publish the manifest first and the archive second. A reader must require
@@ -130,6 +143,8 @@ publish_batch="$(make_batch)"
 {
   printf 'rename %s %s\n' "$remote_manifest_tmp" "$remote_manifest"
   printf 'rename %s %s\n' "$remote_tmp" "$remote_archive"
+  printf 'chmod 600 %s\n' "$remote_manifest"
+  printf 'chmod 600 %s\n' "$remote_archive"
 } > "$publish_batch"
 run_batch "$publish_batch" >/dev/null
 
@@ -144,7 +159,6 @@ if [[ "$final_checksum" != "$checksum" ]]; then
   exit 1
 fi
 
-trap - ERR
-rm -f -- "${tmp_files[@]}"
+sync_succeeded=1
 printf 'synced archive=%s sha256=%s target=%s:%s\n' \
   "$archive_name" "$checksum" "$RACKNERD_SSH_TARGET" "$remote_archive"
