@@ -139,6 +139,17 @@ GET https://auth.yuanqi.app/api/health -> 200
 
 详细的同步协议、真实测试和故障切换步骤见 [RackNerd AstraAuth 温备与故障切换](racknerd-standby.md)。每次发布都必须完成 dmit 部署、RackNerd 镜像 staging 和最新 Auth 归档同步，才能关闭发布记录。
 
+标准发布编排使用 `scripts/deploy-and-stage.sh`。它要求发布者显式提供已经通过 CI 校验的镜像归档、commit、镜像 SHA-256 和 RackNerd staging SSH 参数，按以下顺序执行：
+
+1. 在 dmit 加载并校验镜像的 OCI source、revision、系统和架构。
+2. 调用现有生产备份脚本，保存当前部署的回滚材料。
+3. 切换 dmit 的固定 Compose 镜像并等待容器恢复 `healthy`。
+4. 运行 `verify-deployment.py`，确认源码、镜像、部署记录和容器状态一致。
+5. 调用 `backup-and-sync-racknerd.sh`，把本次发布对应的最新数据库和身份材料通过受限 SFTP 推送到 RackNerd。
+6. 通过显式的 root-only staging SSH 连接把同一镜像和同一备份交给 `racknerd-standby-stage.sh`。该脚本只登记已验证的镜像和恢复快照，不启动公网服务。
+
+编排脚本不会自动修改 DNS、HTTPS 前门或生产 OAuth 回调。dmit 发布已经成功但 RackNerd staging 失败时，脚本会以失败退出，发布记录必须保持未关闭，后续应先完成 staging 或按生产回滚步骤恢复 dmit。
+
 RackNerd 采用冷备用或热 standby 模式，不能与 `dmit` 形成双主写入。备用节点不直接绑定 `auth.yuanqi.app` 主入口，也不接收生产写请求。
 
 备用部署必须具备：
@@ -156,14 +167,15 @@ RackNerd 备用节点的主机、磁盘、HTTPS、DNS 和实时同步能力在�
 
 ## 当前已验证发布
 
-2026-12-03 的生产部署已验证：
+2026-12-04 的生产部署已验证：
 
-- commit `51a5f4e278c5392cfe5509d1567af019f0e0f859`
-- 运行镜像 `astra-auth:51a5f4e278c5392cfe5509d1567af019f0e0f859-prod`
+- commit `1b75839bdabc0a90d300211e9c41930d8faa68ba`
+- 运行镜像 `astra-auth:1b75839bdabc0a90d300211e9c41930d8faa68ba-prod`
 - 容器状态 `running healthy`
 - OIDC discovery `200`
 - health `200`
 - 管理后台客户端清单加载成功
+- `/icon.svg` 返回 `200`，管理后台页面已引用 favicon
 - 部署前备份和旧镜像回滚路径已保留
 
 详细生产回执位于 `unified-ops/inventory/astra-auth-production-deployment-20261204.json`。

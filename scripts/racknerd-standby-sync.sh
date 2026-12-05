@@ -62,6 +62,8 @@ remote_manifest="$RACKNERD_SFTP_DIR/$archive_name.sha256"
 
 tmp_files=()
 sync_succeeded=0
+published_archive=0
+published_manifest=0
 make_batch() {
   local batch
   batch="$(mktemp)"
@@ -82,6 +84,12 @@ cleanup() {
   {
     printf 'rm %s\n' "$remote_tmp"
     printf 'rm %s\n' "$remote_manifest_tmp"
+    if [[ "$published_archive" == 1 ]]; then
+      printf 'rm %s\n' "$remote_archive"
+    fi
+    if [[ "$published_manifest" == 1 ]]; then
+      printf 'rm %s\n' "$remote_manifest"
+    fi
   } > "$batch"
   sftp "${sftp_args[@]}" -b "$batch" "$RACKNERD_SSH_TARGET" >/dev/null 2>&1 || true
   rm -f -- "$batch" "${tmp_files[@]:-}"
@@ -136,16 +144,25 @@ manifest_upload_batch="$(make_batch)"
 run_batch "$manifest_upload_batch" >/dev/null
 
 # Publish the archive first and the manifest second. A reader must require
-# both final files. Failed runs only clean temporary files and never remove an
-# existing or newly published final snapshot.
+# both final files. If a publish or permission step fails, cleanup removes
+# only paths this invocation successfully published and all temporary markers.
 publish_batch="$(make_batch)"
-{
-  printf 'rename %s %s\n' "$remote_tmp" "$remote_archive"
-  printf 'chmod 600 %s\n' "$remote_archive"
-  printf 'rename %s %s\n' "$remote_manifest_tmp" "$remote_manifest"
-  printf 'chmod 600 %s\n' "$remote_manifest"
-} > "$publish_batch"
+printf 'rename %s %s\n' "$remote_tmp" "$remote_archive" > "$publish_batch"
 run_batch "$publish_batch" >/dev/null
+published_archive=1
+
+archive_mode_batch="$(make_batch)"
+printf 'chmod 600 %s\n' "$remote_archive" > "$archive_mode_batch"
+run_batch "$archive_mode_batch" >/dev/null
+
+publish_manifest_batch="$(make_batch)"
+printf 'rename %s %s\n' "$remote_manifest_tmp" "$remote_manifest" > "$publish_manifest_batch"
+run_batch "$publish_manifest_batch" >/dev/null
+published_manifest=1
+
+manifest_mode_batch="$(make_batch)"
+printf 'chmod 600 %s\n' "$remote_manifest" > "$manifest_mode_batch"
+run_batch "$manifest_mode_batch" >/dev/null
 
 final_verify="$(mktemp)"
 tmp_files+=("$final_verify")
