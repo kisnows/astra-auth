@@ -8,12 +8,13 @@ umask 077
 : "${IMAGE_ARCHIVE:?set IMAGE_ARCHIVE to the CI image archive}"
 : "${IMAGE_ARCHIVE_SHA256:?set IMAGE_ARCHIVE_SHA256 to the expected archive SHA-256}"
 : "${EXPECTED_SOURCE:=https://github.com/kisnows/astra-auth}"
-: "${RACKNERD_STAGE_TARGET:?set RACKNERD_STAGE_TARGET to the root-only staging SSH target}"
+: "${RACKNERD_STAGE_TARGET:?set RACKNERD_STAGE_TARGET to the restricted staging SSH target}"
 : "${RACKNERD_STAGE_PORT:?set RACKNERD_STAGE_PORT to the staging SSH port}"
-: "${RACKNERD_STAGE_IDENTITY:?set RACKNERD_STAGE_IDENTITY to the root-only staging key}"
+: "${RACKNERD_STAGE_IDENTITY:?set RACKNERD_STAGE_IDENTITY to the restricted staging key}"
 : "${RACKNERD_STAGE_KNOWN_HOSTS:?set RACKNERD_STAGE_KNOWN_HOSTS to the pinned known_hosts file}"
 : "${RACKNERD_STAGE_HOST_KEY_ALIAS:?set RACKNERD_STAGE_HOST_KEY_ALIAS to the pinned host-key alias}"
 : "${RACKNERD_STAGE_DIR:=/opt/astra-auth-standby/incoming}"
+: "${RACKNERD_STAGE_COMMAND:=/usr/local/sbin/astra-auth-racknerd-stage}"
 
 if [[ ! "$RELEASE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
   printf 'RELEASE_REVISION must be a 40-character commit SHA\n' >&2
@@ -27,8 +28,16 @@ if [[ ! -f "$IMAGE_ARCHIVE" ]]; then
   printf 'image archive does not exist: %s\n' "$IMAGE_ARCHIVE" >&2
   exit 1
 fi
-if [[ "$RACKNERD_STAGE_DIR" != /* || "$RACKNERD_STAGE_DIR" == *$'\n'* ]]; then
-  printf 'RACKNERD_STAGE_DIR must be an absolute path\n' >&2
+if [[ "$RACKNERD_STAGE_DIR" != /opt/astra-auth-standby/incoming || "$RACKNERD_STAGE_DIR" == *$'\n'* ]]; then
+  printf 'RACKNERD_STAGE_DIR must be the fixed RackNerd incoming path\n' >&2
+  exit 1
+fi
+if [[ ! "$RACKNERD_STAGE_TARGET" =~ ^astra-auth-stage@[A-Za-z0-9._:-]+$ ]]; then
+  printf 'RACKNERD_STAGE_TARGET must use the astra-auth-stage account\n' >&2
+  exit 1
+fi
+if [[ "$RACKNERD_STAGE_COMMAND" != /usr/local/sbin/astra-auth-racknerd-stage ]]; then
+  printf 'RACKNERD_STAGE_COMMAND must be /usr/local/sbin/astra-auth-racknerd-stage\n' >&2
   exit 1
 fi
 
@@ -104,6 +113,12 @@ if [[ -z "$archive_path" || ! -f "$archive_path" ]]; then
   printf 'backup-and-sync did not return a usable archive path\n' >&2
   exit 1
 fi
+image_name="$(basename -- "$IMAGE_ARCHIVE")"
+backup_name="$(basename -- "$archive_path")"
+if [[ ! "$image_name" =~ ^[A-Za-z0-9._-]+\.tar\.gz$ || ! "$backup_name" =~ ^[A-Za-z0-9._-]+\.tgz$ ]]; then
+  printf 'archive filenames must be simple .tar.gz and .tgz names\n' >&2
+  exit 1
+fi
 
 stage_root="$(mktemp -d)"
 cleanup_stage() {
@@ -114,19 +129,19 @@ scp -q -i "$RACKNERD_STAGE_IDENTITY" -P "$RACKNERD_STAGE_PORT" \
   -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$RACKNERD_STAGE_KNOWN_HOSTS" \
   -o HostKeyAlias="$RACKNERD_STAGE_HOST_KEY_ALIAS" \
-  "$IMAGE_ARCHIVE" "$RACKNERD_STAGE_TARGET:$RACKNERD_STAGE_DIR/$(basename -- "$IMAGE_ARCHIVE")"
+  "$IMAGE_ARCHIVE" "$RACKNERD_STAGE_TARGET:$RACKNERD_STAGE_DIR/$image_name"
 scp -q -i "$RACKNERD_STAGE_IDENTITY" -P "$RACKNERD_STAGE_PORT" \
   -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$RACKNERD_STAGE_KNOWN_HOSTS" \
   -o HostKeyAlias="$RACKNERD_STAGE_HOST_KEY_ALIAS" \
-  "$archive_path" "$RACKNERD_STAGE_TARGET:$RACKNERD_STAGE_DIR/$(basename -- "$archive_path")"
+  "$archive_path" "$RACKNERD_STAGE_TARGET:$RACKNERD_STAGE_DIR/$backup_name"
 
 ssh -i "$RACKNERD_STAGE_IDENTITY" -p "$RACKNERD_STAGE_PORT" \
   -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$RACKNERD_STAGE_KNOWN_HOSTS" \
   -o HostKeyAlias="$RACKNERD_STAGE_HOST_KEY_ALIAS" \
   "$RACKNERD_STAGE_TARGET" \
-  "IMAGE_ARCHIVE='$RACKNERD_STAGE_DIR/$(basename -- "$IMAGE_ARCHIVE")' EXPECTED_REVISION='$RELEASE_REVISION' AUTH_BACKUP_ARCHIVE='$RACKNERD_STAGE_DIR/$(basename -- "$archive_path")' RACKNERD_STANDBY_DIR='/opt/astra-auth-standby' /opt/astra-auth-standby/tools/racknerd-standby-stage.sh"
+  "sudo -- '$RACKNERD_STAGE_COMMAND' '$RACKNERD_STAGE_DIR/$image_name' '$RELEASE_REVISION' '$RACKNERD_STAGE_DIR/$backup_name' '/opt/astra-auth-standby'"
 
 trap - ERR
 cleanup_stage

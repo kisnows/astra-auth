@@ -146,7 +146,7 @@ GET https://auth.yuanqi.app/api/health -> 200
 3. 切换 dmit 的固定 Compose 镜像并等待容器恢复 `healthy`。
 4. 运行 `verify-deployment.py`，确认源码、镜像、部署记录和容器状态一致。
 5. 调用 `backup-and-sync-racknerd.sh`，把本次发布对应的最新数据库和身份材料通过受限 SFTP 推送到 RackNerd。
-6. 通过显式的 root-only staging SSH 连接把同一镜像和同一备份交给 `racknerd-standby-stage.sh`。该脚本只登记已验证的镜像和恢复快照，不启动公网服务。
+6. 通过显式的受限 staging SSH 连接把同一镜像和同一备份交给 RackNerd 的固定 wrapper，再由 wrapper 调用 `racknerd-standby-stage.sh`。该脚本只登记已验证的镜像和恢复快照，不启动公网服务。发布机不得持有持久的 RackNerd root SSH key。
 
 编排脚本不会自动修改 DNS、HTTPS 前门或生产 OAuth 回调。dmit 发布已经成功但 RackNerd staging 失败时，脚本会以失败退出，发布记录必须保持未关闭，后续应先完成 staging 或按生产回滚步骤恢复 dmit。
 

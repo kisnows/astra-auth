@@ -8,6 +8,7 @@
 - RackNerd 使用独立的 `/opt/astra-auth-standby` 目录保存镜像、备份和恢复材料。
 - RackNerd 不绑定 `auth.yuanqi.app`，不加入生产 DNS，不接收生产 OAuth 回调，不启动可写 SQLite 容器。
 - RackNerd 的 SSH 连接必须使用专用、固定的 `known_hosts` 文件和 `StrictHostKeyChecking=yes`。
+- 发布编排使用 RackNerd 上的受限 `astra-auth-stage` 账号。该账号只负责接收 staging 文件，并通过固定的 root-owned wrapper 和最小 sudoers 规则执行 staging。不要给 dmit 配置持久的 root SSH key。
 - 备用节点复用生产数据库、OIDC signing key、`AUTH_SECRET`、`INTERNAL_AUTH_SECRET`、issuer、用户 ID、client ID 和回调契约。它们来自受限备份，不写入仓库。
 
 ## 每次发布
@@ -16,11 +17,46 @@
 
 1. 在 `dmit` 执行生产备份并确认 SQLite integrity check。
 2. 使用 `scripts/racknerd-standby-sync.sh` 将该备份通过固定 host key、独立私钥和 `internal-sftp` chroot 复制到 RackNerd。脚本先写入 `.partial` 文件，再通过 SFTP 回读并在 dmit 计算 SHA-256。只有校验通过才顺序原子改名发布归档和清单，失败时只清理本次临时文件，保留所有完整快照。同步账号没有远端 shell，也不能读取生产 secrets。
-3. 在 RackNerd 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，核对 OCI source、revision 和架构，并将备份复制到 root-only 的 `verified-snapshots` 目录。脚本不会启动容器，也不会直接向受限 SFTP 可写目录写入校验文件。
+3. 通过 RackNerd 上的固定 staging wrapper 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，核对 OCI source、revision 和架构，并将备份复制到 root-only 的 `verified-snapshots` 目录。wrapper 只允许 `astra-auth-stage` 通过 sudo 调用，脚本不会启动容器，也不会直接向受限 SFTP 可写目录写入校验文件。
 4. 在私有运维路径执行 SQLite integrity、备份清单和镜像 revision 检查。公网入口、生产 issuer 和 DNS 不应因温备发布而改变。
 5. 记录两台主机的 commit、镜像 ID、备份 SHA-256、同步时间和最近一次 staging 验收结果。
 
-两个脚本都要求调用者显式提供路径和主机参数，避免把本机默认目录或未经核实的 SSH 主机当成生产目标。
+两个脚本都要求调用者显式提供路径和主机参数，避免把本机默认目录或未经核实的 SSH 主机当成生产目标。`deploy-and-stage.sh` 的 `RACKNERD_STAGE_COMMAND` 必须是 RackNerd 上固定的绝对 wrapper 路径。
+
+### staging SSH 账号
+
+RackNerd 上的 staging 账号应按以下边界配置，具体用户、密钥和路径只存放在主机上，不进入仓库。
+
+```text
+User: astra-auth-stage
+RACKNERD_STAGE_TARGET=astra-auth-stage@<racknerd-host>
+RACKNERD_STAGE_COMMAND=/usr/local/sbin/astra-auth-racknerd-stage
+RACKNERD_STAGE_DIR=/opt/astra-auth-standby/incoming
+```
+
+`/usr/local/sbin/astra-auth-racknerd-stage` 必须由 root 拥有且不可由 staging 用户修改。它接收固定的四个位置参数，依次为镜像归档、发布 revision、Auth 备份归档和 standby 根目录，校验参数后调用 `/opt/astra-auth-standby/tools/racknerd-standby-stage.sh`。sudoers 只允许 `astra-auth-stage` 无密码执行这一个 wrapper，禁止通用 root shell、端口转发、PTY、Agent forwarding 和 X11 forwarding。`incoming` 目录可由 staging 用户写入，`verified-snapshots`、`releases` 和 staging 工具保持 root-only。
+
+安装或更新 wrapper 时，在 RackNerd 上以 root 执行，并从已审查的发布 checkout 复制文件。安装后立即固定属主和权限。
+
+```bash
+install -o root -g root -m 0755 scripts/astra-auth-racknerd-stage-wrapper.sh \
+  /usr/local/sbin/astra-auth-racknerd-stage
+install -o root -g root -m 0755 scripts/racknerd-standby-stage.sh \
+  /opt/astra-auth-standby/tools/racknerd-standby-stage.sh
+install -d -o astra-auth-stage -g astra-auth-stage -m 0700 \
+  /opt/astra-auth-standby/incoming
+install -d -o root -g root -m 0700 \
+  /opt/astra-auth-standby/verified-snapshots /opt/astra-auth-standby/releases
+```
+
+将以下内容保存为 `/etc/sudoers.d/astra-auth-stage`，然后用 `visudo -cf` 校验。sudoers 只放行这个固定 wrapper，wrapper 自身还会校验四个参数和固定目录，因此 SSH 用户不能借此获得通用 root shell。
+
+```text
+Defaults:astra-auth-stage !requiretty
+astra-auth-stage ALL=(root) NOPASSWD: /usr/local/sbin/astra-auth-racknerd-stage
+```
+
+验证安装结果时应检查 `stat`、`namei -l`、`visudo -cf /etc/sudoers` 和一次带伪造路径的拒绝测试。还应使用 `sshd -t` 并 reload sshd，确认 staging 用户的 `authorized_keys` 使用 `restrict`，禁用 agent、X11、TCP forwarding 和 PTY。发布机的 smoke test 只执行 `sudo -- /usr/local/sbin/astra-auth-racknerd-stage ...`，不得通过 SSH 传递 shell 片段。
 
 ## 同步配置
 
