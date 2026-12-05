@@ -126,7 +126,7 @@ ssh -i "$RACKNERD_STAGE_IDENTITY" -p "$RACKNERD_STAGE_PORT" \
   -o UserKnownHostsFile="$RACKNERD_STAGE_KNOWN_HOSTS" \
   -o HostKeyAlias="$RACKNERD_STAGE_HOST_KEY_ALIAS" \
   "$RACKNERD_STAGE_TARGET" \
-  "IMAGE_ARCHIVE='$RACKNERD_STAGE_DIR/$(basename -- "$IMAGE_ARCHIVE")' EXPECTED_REVISION='$RELEASE_REVISION' AUTH_BACKUP_ARCHIVE='$RACKNERD_STAGE_DIR/$(basename -- "$archive_path")' RACKNERD_STANDBY_DIR='/opt/astra-auth-standby' /opt/astra-auth-standby/scripts/racknerd-standby-stage.sh"
+  "IMAGE_ARCHIVE='$RACKNERD_STAGE_DIR/$(basename -- "$IMAGE_ARCHIVE")' EXPECTED_REVISION='$RELEASE_REVISION' AUTH_BACKUP_ARCHIVE='$RACKNERD_STAGE_DIR/$(basename -- "$archive_path")' RACKNERD_STANDBY_DIR='/opt/astra-auth-standby' /opt/astra-auth-standby/tools/racknerd-standby-stage.sh"
 
 trap - ERR
 cleanup_stage
