@@ -165,7 +165,7 @@ RackNerd 采用冷备用或热 standby 模式，不能与 `dmit` 形成双主写
 
 RackNerd 备用节点的主机、磁盘、HTTPS、DNS 和实时同步能力在单独的灾备变更中核实。完成核实前，不能把备用节点标记为已接管生产。任何发布脚本或定时任务都必须保留 `.partial` 传输文件的校验与原子改名行为，并保留上一份完整快照。
 
-## 当前已验证发布
+## 历史已验证发布
 
 2026-12-04 的生产部署已验证：
 
@@ -179,3 +179,21 @@ RackNerd 备用节点的主机、磁盘、HTTPS、DNS 和实时同步能力在�
 - 部署前备份和旧镜像回滚路径已保留
 
 详细生产回执位于 `unified-ops/inventory/astra-auth-production-deployment-20261204.json`。
+
+## 当前已验证发布
+
+2026-12-06 的生产部署已验证：
+
+- commit `5c7ce4604519a3b24f5e6af0641943f94467e4fe`
+- 运行镜像 `astra-auth:5c7ce4604519a3b24f5e6af0641943f94467e4fe-prod`
+- 容器状态 `running healthy`
+- OIDC discovery `200`
+- health `200`
+- 管理后台 `200`
+- `/icon.svg` `200`
+- RackNerd 已登记相同 revision 和最新生产备份
+- RackNerd staging 容器保持停止状态，没有绑定生产 issuer
+- 生产备份和旧镜像回滚路径已保留
+
+详细生产回执位于 `unified-ops/inventory/astra-auth-production-deployment-20261206.json`。
+RackNerd 温备回执位于 `unified-ops/inventory/astra-auth-release-and-racknerd-20261206-final.json`。
