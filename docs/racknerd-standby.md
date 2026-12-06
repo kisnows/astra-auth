@@ -17,7 +17,7 @@
 
 1. 在 `dmit` 执行生产备份并确认 SQLite integrity check。
 2. 使用 `scripts/racknerd-standby-sync.sh` 将该备份通过固定 host key、独立私钥和 `internal-sftp` chroot 复制到 RackNerd。脚本先写入 `.partial` 文件，再通过 SFTP 回读并在 dmit 计算 SHA-256。只有校验通过才顺序原子改名发布归档和清单，失败时只清理本次临时文件，保留所有完整快照。同步账号没有远端 shell，也不能读取生产 secrets。
-3. 通过 RackNerd 上的固定 staging wrapper 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，核对 OCI source、revision 和架构，并将备份复制到 root-only 的 `verified-snapshots` 目录。wrapper 只允许 `astra-auth-stage` 通过 sudo 调用，脚本不会启动容器，也不会直接向受限 SFTP 可写目录写入校验文件。
+3. 通过 RackNerd 上的固定 staging wrapper 执行 `scripts/racknerd-standby-stage.sh`，加载同一份 Linux amd64 镜像，先核对 CI 镜像归档 SHA-256，再核对 OCI source、revision 和架构，并将备份复制到 root-only 的 `verified-snapshots` 目录。wrapper 只允许 `astra-auth-stage` 通过 sudo 调用，脚本不会启动容器，也不会直接向受限 SFTP 可写目录写入校验文件。
 4. 在私有运维路径执行 SQLite integrity、备份清单和镜像 revision 检查。公网入口、生产 issuer 和 DNS 不应因温备发布而改变。
 5. 记录两台主机的 commit、镜像 ID、备份 SHA-256、同步时间和最近一次 staging 验收结果。
 
@@ -34,7 +34,7 @@ RACKNERD_STAGE_COMMAND=/usr/local/sbin/astra-auth-racknerd-stage
 RACKNERD_STAGE_DIR=/opt/astra-auth-standby/incoming
 ```
 
-`/usr/local/sbin/astra-auth-racknerd-stage` 必须由 root 拥有且不可由 staging 用户修改。它接收固定的四个位置参数，依次为镜像归档、发布 revision、Auth 备份归档和 standby 根目录，校验参数后调用 `/opt/astra-auth-standby/tools/racknerd-standby-stage.sh`。sudoers 只允许 `astra-auth-stage` 无密码执行这一个 wrapper，禁止通用 root shell、端口转发、PTY、Agent forwarding 和 X11 forwarding。`incoming` 目录可由 staging 用户写入，`verified-snapshots`、`releases` 和 staging 工具保持 root-only。
+`/usr/local/sbin/astra-auth-racknerd-stage` 必须由 root 拥有且不可由 staging 用户修改。它接收固定的五个位置参数，依次为镜像归档、发布 revision、CI 镜像归档 SHA-256、Auth 备份归档和 standby 根目录，校验参数后调用 `/opt/astra-auth-standby/tools/racknerd-standby-stage.sh`。root 侧脚本在 `docker load` 前重新计算镜像归档 SHA-256，因此 staging 用户不能只伪造 OCI label 绕过镜像替换检查。sudoers 只允许 `astra-auth-stage` 无密码执行这一个 wrapper，禁止通用 root shell、端口转发、PTY、Agent forwarding 和 X11 forwarding。`incoming` 目录可由 staging 用户写入，`verified-snapshots`、`releases` 和 staging 工具保持 root-only。
 
 安装或更新 wrapper 时，在 RackNerd 上以 root 执行，并从已审查的发布 checkout 复制文件。安装后立即固定属主和权限。
 
@@ -49,7 +49,7 @@ install -d -o root -g root -m 0700 \
   /opt/astra-auth-standby/verified-snapshots /opt/astra-auth-standby/releases
 ```
 
-将以下内容保存为 `/etc/sudoers.d/astra-auth-stage`，然后用 `visudo -cf` 校验。sudoers 只放行这个固定 wrapper，wrapper 自身还会校验四个参数和固定目录，因此 SSH 用户不能借此获得通用 root shell。
+将以下内容保存为 `/etc/sudoers.d/astra-auth-stage`，然后用 `visudo -cf` 校验。sudoers 只放行这个固定 wrapper，wrapper 自身还会校验五个参数和固定目录，因此 SSH 用户不能借此获得通用 root shell。
 
 ```text
 Defaults:astra-auth-stage !requiretty

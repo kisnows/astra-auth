@@ -141,7 +141,7 @@ ssh -i "$RACKNERD_STAGE_IDENTITY" -p "$RACKNERD_STAGE_PORT" \
   -o UserKnownHostsFile="$RACKNERD_STAGE_KNOWN_HOSTS" \
   -o HostKeyAlias="$RACKNERD_STAGE_HOST_KEY_ALIAS" \
   "$RACKNERD_STAGE_TARGET" \
-  "sudo -- '$RACKNERD_STAGE_COMMAND' '$RACKNERD_STAGE_DIR/$image_name' '$RELEASE_REVISION' '$RACKNERD_STAGE_DIR/$backup_name' '/opt/astra-auth-standby'"
+  "sudo -- '$RACKNERD_STAGE_COMMAND' '$RACKNERD_STAGE_DIR/$image_name' '$RELEASE_REVISION' '$IMAGE_ARCHIVE_SHA256' '$RACKNERD_STAGE_DIR/$backup_name' '/opt/astra-auth-standby'"
 
 trap - ERR
 cleanup_stage
