@@ -9,15 +9,16 @@ readonly standby_root='/opt/astra-auth-standby'
 readonly incoming_root="$standby_root/incoming"
 readonly stage_script="$standby_root/tools/racknerd-standby-stage.sh"
 
-if (( $# != 4 )); then
-  printf 'usage: %s IMAGE_ARCHIVE EXPECTED_REVISION AUTH_BACKUP_ARCHIVE STANDBY_ROOT\n' "$0" >&2
+if (( $# != 5 )); then
+  printf 'usage: %s IMAGE_ARCHIVE EXPECTED_REVISION EXPECTED_IMAGE_SHA256 AUTH_BACKUP_ARCHIVE STANDBY_ROOT\n' "$0" >&2
   exit 64
 fi
 
 image_archive=$1
 expected_revision=$2
-auth_backup_archive=$3
-requested_root=$4
+expected_image_sha256=$3
+auth_backup_archive=$4
+requested_root=$5
 
 if [[ "$requested_root" != "$standby_root" ]]; then
   printf 'standby root is fixed to %s\n' "$standby_root" >&2
@@ -25,6 +26,10 @@ if [[ "$requested_root" != "$standby_root" ]]; then
 fi
 if [[ ! "$expected_revision" =~ ^[0-9a-f]{40}$ ]]; then
   printf 'expected revision must be a 40-character commit SHA\n' >&2
+  exit 1
+fi
+if [[ ! "$expected_image_sha256" =~ ^[0-9a-f]{64}$ ]]; then
+  printf 'expected image SHA-256 must be a 64-character lowercase hex value\n' >&2
   exit 1
 fi
 
@@ -64,6 +69,7 @@ exec /usr/bin/env -i \
   PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   IMAGE_ARCHIVE="$image_archive" \
   EXPECTED_REVISION="$expected_revision" \
+  EXPECTED_IMAGE_SHA256="$expected_image_sha256" \
   AUTH_BACKUP_ARCHIVE="$auth_backup_archive" \
   RACKNERD_STANDBY_DIR="$standby_root" \
   "$stage_script"

@@ -6,6 +6,7 @@ umask 077
 
 : "${IMAGE_ARCHIVE:?set IMAGE_ARCHIVE to a CI image tar.gz archive}"
 : "${EXPECTED_REVISION:?set EXPECTED_REVISION to the published commit SHA}"
+: "${EXPECTED_IMAGE_SHA256:?set EXPECTED_IMAGE_SHA256 to the CI image archive SHA-256}"
 : "${EXPECTED_SOURCE:=https://github.com/kisnows/astra-auth}"
 : "${AUTH_BACKUP_ARCHIVE:?set AUTH_BACKUP_ARCHIVE to a verified .tgz backup}"
 : "${RACKNERD_STANDBY_DIR:?set RACKNERD_STANDBY_DIR to the staging directory}"
@@ -16,6 +17,15 @@ if [[ ! -f "$IMAGE_ARCHIVE" || ! -f "$AUTH_BACKUP_ARCHIVE" ]]; then
 fi
 if [[ ! "$EXPECTED_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
   printf 'EXPECTED_REVISION must be a 40-character commit SHA\n' >&2
+  exit 1
+fi
+if [[ ! "$EXPECTED_IMAGE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+  printf 'EXPECTED_IMAGE_SHA256 must be a 64-character lowercase hex SHA-256\n' >&2
+  exit 1
+fi
+image_checksum="$(sha256sum -- "$IMAGE_ARCHIVE" | awk '{print $1}')"
+if [[ "$image_checksum" != "$EXPECTED_IMAGE_SHA256" ]]; then
+  printf 'image archive SHA-256 does not match EXPECTED_IMAGE_SHA256\n' >&2
   exit 1
 fi
 if [[ "$RACKNERD_STANDBY_DIR" != /* || "$RACKNERD_STANDBY_DIR" == *$'\n'* ]]; then
