@@ -73,23 +73,49 @@ if [[ ! -x "$backup_script" || ! -f "$verify_script" || ! -f "$compose_file" ]];
   exit 1
 fi
 
+# 锁住整个发布过程，避免另一次发布覆盖本次 Compose 备份。
+exec {deploy_lock}>"${compose_file}.deploy.lock"
+flock -n "$deploy_lock"
+
 backup_output="$($backup_script 2>&1)"
 printf '%s\n' "$backup_output"
 
 docker tag "$image" "astra-auth:$RELEASE_REVISION-prod"
 compose_backup="${compose_file}.before-${RELEASE_REVISION}"
+compose_pending="${compose_file}.pending"
+release_phase=preparing
+
+finish_release() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 )); then
+    case "$release_phase" in
+      production)
+        if cp -- "$compose_backup" "$compose_pending" &&
+          mv -- "$compose_pending" "$compose_file" &&
+          docker compose -f "$compose_file" up -d --no-build >/dev/null; then
+          printf 'dmit deployment failed; previous Compose reapplied (health not verified)\n' >&2
+        else
+          printf 'dmit deployment failed and rollback failed; backup=%s\n' "$compose_backup" >&2
+        fi
+        ;;
+      staging)
+        printf 'release=%s dmit=healthy racknerd=failed; production not rolled back\n' "$RELEASE_REVISION" >&2
+        ;;
+    esac
+  fi
+  rm -f -- "$compose_pending" || true
+  exit "$status"
+}
+trap finish_release EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 cp -- "$compose_file" "$compose_backup"
 sed -E "s#(image:[[:space:]]*astra-auth:)[^[:space:]]+#\\1$RELEASE_REVISION-prod#" \
-  "$compose_file" > "${compose_file}.pending"
-mv -- "${compose_file}.pending" "$compose_file"
-
-rollback() {
-  if [[ -f "$compose_backup" ]]; then
-    cp -- "$compose_backup" "$compose_file"
-    docker compose -f "$compose_file" up -d --no-build >/dev/null
-  fi
-}
-trap rollback ERR
+  "$compose_file" > "$compose_pending"
+release_phase=production
+mv -- "$compose_pending" "$compose_file"
 
 docker compose -f "$compose_file" up -d --no-build
 for _ in $(seq 1 60); do
@@ -102,6 +128,8 @@ if [[ "${health:-}" != healthy ]]; then
   exit 1
 fi
 python3 "$verify_script"
+# 生产验收已通过，后续 RackNerd 故障只影响温备。
+release_phase=staging
 
 # The backup wrapper creates a fresh archive and atomically synchronizes it to
 # RackNerd. Its output is retained so staging uses the exact same archive.
@@ -120,11 +148,6 @@ if [[ ! "$image_name" =~ ^[A-Za-z0-9._-]+\.tar\.gz$ || ! "$backup_name" =~ ^[A-Z
   exit 1
 fi
 
-stage_root="$(mktemp -d)"
-cleanup_stage() {
-  rm -rf -- "$stage_root"
-}
-trap 'cleanup_stage; rollback' ERR
 scp -q -i "$RACKNERD_STAGE_IDENTITY" -P "$RACKNERD_STAGE_PORT" \
   -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$RACKNERD_STAGE_KNOWN_HOSTS" \
@@ -143,6 +166,5 @@ ssh -i "$RACKNERD_STAGE_IDENTITY" -p "$RACKNERD_STAGE_PORT" \
   "$RACKNERD_STAGE_TARGET" \
   "sudo -- '$RACKNERD_STAGE_COMMAND' '$RACKNERD_STAGE_DIR/$image_name' '$RELEASE_REVISION' '$IMAGE_ARCHIVE_SHA256' '$RACKNERD_STAGE_DIR/$backup_name' '/opt/astra-auth-standby'"
 
-trap - ERR
-cleanup_stage
+release_phase=done
 printf 'release=%s dmit=healthy racknerd=staged\n' "$RELEASE_REVISION"
