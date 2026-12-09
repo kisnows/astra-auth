@@ -119,6 +119,36 @@ esac""")
     def test_remote_stage_failure_keeps_healthy_production(self):
         self.check_staging_failure(14, SSH_STATUS="14")
 
+    def test_full_retry_after_stage_failure_preserves_original_rollback(self):
+        self.check_staging_failure(14, SSH_STATUS="14")
+        receipt = self.compose.with_name(f"compose.yml.before-{REVISION}")
+        self.assertEqual(receipt.read_bytes(), self.old.encode())
+        previous_calls = self.log.read_bytes()
+        retry = self.run_script("deploy-and-stage.sh", VERIFY_STATUS="12")
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertIn("refusing full retry", retry.stderr)
+        self.assertNotIn("previous Compose reapplied", retry.stderr)
+        self.assertEqual(receipt.read_bytes(), self.old.encode())
+        self.assertEqual(self.compose.read_text(), f"image: astra-auth:{REVISION}-prod\n")
+        self.assertEqual(self.log.read_bytes(), previous_calls)
+
+    def test_full_retry_after_successful_production_rollback_is_allowed(self):
+        self.check_rollback(VERIFY_STATUS="12")
+        receipt = self.compose.with_name(f"compose.yml.before-{REVISION}")
+        original_inode = receipt.stat().st_ino
+        retry = self.run_script("deploy-and-stage.sh")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(receipt.read_bytes(), self.old.encode())
+        self.assertEqual(receipt.stat().st_ino, original_inode)
+
+    def test_active_revision_without_rollback_copy_is_not_redeployed(self):
+        self.compose.write_text(f"image: astra-auth:{REVISION}-prod\n")
+        retry = self.run_script("deploy-and-stage.sh")
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertIn("no Compose image change", retry.stderr)
+        self.assertFalse(self.compose.with_name(f"compose.yml.before-{REVISION}").exists())
+        self.assertEqual(self.log.read_text(), "")
+
     def test_deploy_and_stage_success(self):
         result = self.run_script("deploy-and-stage.sh")
         self.assertEqual(result.returncode, 0, result.stderr)

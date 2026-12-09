@@ -47,22 +47,6 @@ if [[ "$archive_sha256" != "$IMAGE_ARCHIVE_SHA256" ]]; then
   exit 1
 fi
 
-docker load --input "$IMAGE_ARCHIVE" >/dev/null
-image="astra-auth:$RELEASE_REVISION"
-metadata="$(docker image inspect "$image" --format '{{json .Config.Labels}}|{{.Os}}|{{.Architecture}}')"
-if [[ "$metadata" != *"org.opencontainers.image.revision\":\"$RELEASE_REVISION\""* ]]; then
-  printf 'loaded image revision does not match RELEASE_REVISION\n' >&2
-  exit 1
-fi
-if [[ "$metadata" != *"org.opencontainers.image.source\":\"$EXPECTED_SOURCE\""* ]]; then
-  printf 'loaded image source label does not match EXPECTED_SOURCE\n' >&2
-  exit 1
-fi
-if [[ "$metadata" != *"|linux|amd64" ]]; then
-  printf 'loaded image is not linux/amd64\n' >&2
-  exit 1
-fi
-
 # The existing production tools own backup, Compose and deployment metadata.
 # Keep those paths explicit so this wrapper cannot silently target another app.
 backup_script="/opt/astra-auth/tools/backup.sh"
@@ -77,13 +61,10 @@ fi
 exec {deploy_lock}>"${compose_file}.deploy.lock"
 flock -n "$deploy_lock"
 
-backup_output="$($backup_script 2>&1)"
-printf '%s\n' "$backup_output"
-
-docker tag "$image" "astra-auth:$RELEASE_REVISION-prod"
 compose_backup="${compose_file}.before-${RELEASE_REVISION}"
 compose_pending="${compose_file}.pending"
 release_phase=preparing
+compose_backup_tmp=
 
 finish_release() {
   local status=$?
@@ -105,15 +86,67 @@ finish_release() {
     esac
   fi
   rm -f -- "$compose_pending" || true
+  if [[ -n "$compose_backup_tmp" ]]; then
+    rm -f -- "$compose_backup_tmp" || true
+  fi
   exit "$status"
 }
 trap finish_release EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-cp -- "$compose_file" "$compose_backup"
 sed -E "s#(image:[[:space:]]*astra-auth:)[^[:space:]]+#\\1$RELEASE_REVISION-prod#" \
   "$compose_file" > "$compose_pending"
+
+# A full release must not replace its rollback target. A retry from the
+# identical original Compose is allowed; an already switched or otherwise
+# changed Compose requires an explicit operator recovery path.
+if [[ -e "$compose_backup" || -L "$compose_backup" ]]; then
+  if [[ -L "$compose_backup" || ! -f "$compose_backup" ]] ||
+    ! cmp -s -- "$compose_backup" "$compose_file"; then
+    printf 'refusing full retry: current Compose differs from original rollback copy; use standby-only recovery if dmit passed verification\n' >&2
+    exit 1
+  fi
+fi
+compare_status=0
+cmp -s -- "$compose_pending" "$compose_file" || compare_status=$?
+if (( compare_status == 0 )); then
+  printf 'refusing full retry: no Compose image change; use standby-only recovery if dmit passed verification\n' >&2
+  exit 1
+elif (( compare_status != 1 )); then
+  printf 'could not compare current and pending Compose\n' >&2
+  exit 1
+fi
+
+docker load --input "$IMAGE_ARCHIVE" >/dev/null
+image="astra-auth:$RELEASE_REVISION"
+metadata="$(docker image inspect "$image" --format '{{json .Config.Labels}}|{{.Os}}|{{.Architecture}}')"
+if [[ "$metadata" != *"org.opencontainers.image.revision\":\"$RELEASE_REVISION\""* ]]; then
+  printf 'loaded image revision does not match RELEASE_REVISION\n' >&2
+  exit 1
+fi
+if [[ "$metadata" != *"org.opencontainers.image.source\":\"$EXPECTED_SOURCE\""* ]]; then
+  printf 'loaded image source label does not match EXPECTED_SOURCE\n' >&2
+  exit 1
+fi
+if [[ "$metadata" != *"|linux|amd64" ]]; then
+  printf 'loaded image is not linux/amd64\n' >&2
+  exit 1
+fi
+
+
+backup_output="$($backup_script 2>&1)"
+printf '%s\n' "$backup_output"
+
+docker tag "$image" "astra-auth:$RELEASE_REVISION-prod"
+if [[ ! -e "$compose_backup" ]]; then
+  compose_backup_tmp="$(mktemp -- "${compose_backup}.tmp.XXXXXXXX")"
+  cp -- "$compose_file" "$compose_backup_tmp"
+  # Publish complete bytes atomically, without replacing any existing copy.
+  ln -T -- "$compose_backup_tmp" "$compose_backup"
+  rm -- "$compose_backup_tmp"
+  compose_backup_tmp=
+fi
 release_phase=production
 mv -- "$compose_pending" "$compose_file"
 
