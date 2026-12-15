@@ -15,7 +15,7 @@ export function AccountClient({ initialData, isAdmin, mailAvailable }: { initial
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [verified, setVerified] = useState(false);
-  const availableConnections = data.connections.filter((item) => item.enabled);
+  const availableConnections = data.connections.filter((item) => item.enabled && item.providerId);
   const verificationProviders = availableConnections.flatMap((item) => item.providerId ? [{ id: item.providerId, name: item.name }] : []);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [actionError, setActionError] = useState("");
@@ -134,8 +134,8 @@ export function AccountClient({ initialData, isAdmin, mailAvailable }: { initial
       <section className="account-panel" aria-labelledby="connections-title">
         <div className="account-section-heading"><h2 id="connections-title">已绑定的账号 <span className="account-count">{data.connections.length}</span></h2><p>这些第三方身份与当前账号关联，使用同一份数据和权限。</p></div>
         {data.connections.length ? data.connections.map((connection) => <div className="account-row" key={connection.id}>
-          <div><h3>{connection.name}</h3><p>{connection.enabled ? "可用于登录" : "平台已停用，暂不可用于登录"}{connection.linkedAt ? ` · ${connection.linkedAt.slice(0, 10)} 绑定` : ""}</p></div>
-          <button className="admin-btn" disabled={busy || (!data.passwordEnabled && connection.enabled && availableConnections.length <= 1)} onClick={() => choose({ id: connection.id, name: connection.name, unlink: true })}>解除绑定</button>
+          <div><h3>{connection.name}</h3><p>{connection.enabled ? connection.mini ? "仅用于此小程序登录" : "可用于登录" : "平台已停用，暂不可用于登录"}{connection.linkedAt ? ` · ${connection.linkedAt.slice(0, 10)} 绑定` : ""}</p></div>
+          <button className="admin-btn" disabled={busy || (!data.passwordEnabled && !connection.mini && connection.enabled && availableConnections.length <= 1)} onClick={() => choose({ id: connection.id, name: connection.name, unlink: true })}>解除绑定</button>
         </div>) : <div className="account-empty"><h3>还没有绑定第三方账号</h3><p>你可以继续使用邮箱和密码登录，也可以在下方添加登录方式。</p></div>}
       </section>
       <section className="account-panel" aria-labelledby="platforms-title">

@@ -20,10 +20,17 @@
 ## 第三方身份
 
 - GitHub/Google 可根据稳定身份与上游已验证邮箱，在事务内注册普通账号。已有邮箱要求登录原账号后显式绑定。
-- 微信网站扫码与通用 OIDC 使用已有账号绑定流程；原生小程序身份接入不属于本次仓库提取。
+- 微信网站扫码与通用 OIDC 使用已有账号绑定流程。微信小程序使用独立的 AppID 命名空间，绑定到原有 User.id，不按邮箱、昵称或 UnionID 自动合并。
 - 上游配置只从服务端受限文件加载，不进入客户端包；密钥与 access/refresh/id token 不对外记录。
 - 回调绑定浏览器与原会话、一次性消费。无密码账号管理依赖近期上游验证证明；解绑保留可用登录方式。
 - 第三方实现与配置说明见 upstream-login.md；模板见 upstream-providers.example.json。
+
+### 微信小程序身份
+
+- `AUTH_WECHAT_MINIS` 为服务端 JSON 数组，每项包含 `appId`、`clientId` 和 `name`。默认关闭。每个 AppID 仅信任指定的机密 OIDC 客户端。该客户端服务端负责通过 code2Session 验证微信临时码，传入 SHA-256(AppID + ":" + OpenID) 小写十六进制摘要。不可接收小程序自行声明的身份。
+- `POST /api/wechat-mini` 的表单调用仅供该服务端，使用已登记的 client_id、client_secret 和 appid。lookup 返回已绑定的 sub 和 binding，或五分钟一次性 challenge。小程序仅向 Auth 的同一路径以 JSON 发送 challenge、email、password，显式确认后换取 60 秒一次性 proof。该操作不建立网站会话，不注册账号。
+- 服务端再次验证当前微信身份。redeem 消费与该身份匹配的 proof 并返回 sub 及短期 grant。业务服务确认已有成员权限后，confirm 消费 grant 并写入 AuthAccount 及审计。票据按用途、客户端、AppID 和微信摘要隔离，仅存摘要。check 按绑定记录 ID 重新核实用户和应用权限。账号中心按现有规则解除绑定，重绑产生新的记录 ID。
+- 微信身份不授予网站扫码或账号管理权限。业务方按 issuer 和 sub 校验原成员及应用权限。账号停用、强制改密、应用撤权、解绑或 Auth 不可用时拒绝访问。小程序请求域名需包含统一登录服务的 HTTPS 地址。日志不得记录请求体、密码、身份摘要或票据。
 
 ## 邮件、邮箱验证与找回密码
 

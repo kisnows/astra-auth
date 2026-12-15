@@ -1,0 +1,144 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt, like, lte, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import db from "@/server/db";
+import { authAccounts, authVerifications as tickets, oauthClients, users } from "@/server/db/schema";
+import { clientAllowsUser } from "@/server/oidc/client-access";
+import { clientSupportsScopes, verifyOAuthClientSecret } from "@/server/oidc/service";
+import { verifyEmailPassword } from "@/server/services/auth/session";
+import { linkIdentity } from "./identity";
+
+const application = z.object({
+  appId: z.string().regex(/^wx[a-f0-9]{16}$/),
+  clientId: z.string().min(1).max(256),
+  name: z.string().trim().min(1).max(60),
+}).strict();
+const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const identity = z.string().regex(/^[a-f0-9]{64}$/);
+const credentials = z.object({
+  challenge: token, email: z.string().trim().email().max(254), password: z.string().min(1).max(1024),
+}).strict();
+const clientFields = {
+  client_id: application.shape.clientId, client_secret: z.string().min(1).max(8192), appid: application.shape.appId,
+};
+const requestSchema = z.discriminatedUnion("action", [
+  z.object({ ...clientFields, action: z.literal("lookup"), identity }).strict(),
+  z.object({ ...clientFields, action: z.literal("redeem"), identity, proof: token }).strict(),
+  z.object({ ...clientFields, action: z.literal("confirm"), identity, grant: token }).strict(),
+  z.object({ ...clientFields, action: z.literal("check"), binding: z.string().uuid() }).strict(),
+]);
+
+export class MiniDenied extends Error {}
+export class MiniLimited extends Error {}
+const digest = (s: string) => createHash("sha256").update(s).digest("hex");
+export const miniNamespace = (id: string) => "external:wechat-mini:" + id;
+
+export function miniApps() {
+  const apps = application.array().parse(JSON.parse(process.env.AUTH_WECHAT_MINIS || "[]"));
+  if (new Set(apps.map(a => a.appId)).size !== apps.length) throw new MiniDenied();
+  return apps;
+}
+
+function allowed(appId: string, clientId: string, userId?: string) {
+  if (!miniApps().some(a => a.appId === appId && a.clientId === clientId)) throw new MiniDenied();
+  const client = db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId)).get();
+  if (!client || client.status !== "active" || !clientSupportsScopes(client, "openid")) throw new MiniDenied();
+  if (userId) {
+    const user = db.select().from(users).where(eq(users.id, userId)).get();
+    if (!user || user.isDisabled || user.mustChangePassword || !clientAllowsUser(client, userId)) throw new MiniDenied();
+  }
+  return client;
+}
+
+type Pending = { appId: string; clientId: string; identity: string; userId?: string; credentialVersion?: string };
+type Purpose = "challenge" | "proof" | "grant";
+
+// 仅保存票据摘要，按用途隔离。真实 OpenID 和密码均不写入临时记录。
+function issue(kind: Purpose, pending: Pending) {
+  const value = randomBytes(32).toString("base64url");
+  const now = new Date();
+  db.delete(tickets).where(and(like(tickets.identifier, "mini:%"), lte(tickets.expiresAt, now))).run();
+  db.insert(tickets).values({ id: digest(value), identifier: "mini:" + kind, value: JSON.stringify(pending),
+    expiresAt: new Date(now.getTime() + (kind === "challenge" ? 300000 : 60000)) }).run();
+  return value;
+}
+
+function consume(kind: Purpose, value: string): Pending {
+  const row = db.delete(tickets).where(and(eq(tickets.id, digest(value)), eq(tickets.identifier, "mini:" + kind),
+    gt(tickets.expiresAt, new Date()))).returning().get();
+  if (!row) throw new MiniDenied();
+  return JSON.parse(row.value);
+}
+
+// 每次校验都必须有微信验证产生的新挑战。限制同一微信和同一账号的尝试次数。
+function limit(identityHash: string, email: string) {
+  const key = "mini:attempt:" + digest(email.toLowerCase());
+  db.transaction(tx => {
+    const count = tx.select({ n: sql<number>`count(*)` }).from(tickets).where(and(
+      like(tickets.identifier, "mini:attempt:%"), gt(tickets.expiresAt, new Date()),
+      or(eq(tickets.identifier, key), eq(tickets.value, identityHash)))).get();
+    if ((count?.n ?? 0) >= 8) throw new MiniLimited();
+    tx.insert(tickets).values({ identifier: key, value: identityHash, expiresAt: new Date(Date.now() + 300000) }).run();
+  }, { behavior: "immediate" });
+}
+
+// 口令变更后，旧密码签发的短期凭据不能再用于绑定。
+function credentialVersion(userId: string) {
+  const user = db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, userId)).get();
+  const legacy = db.select({ hash: authAccounts.password }).from(authAccounts)
+    .where(and(eq(authAccounts.userId, userId), eq(authAccounts.providerId, "credential"))).get();
+  const hash = user?.hash || legacy?.hash;
+  if (!hash) throw new MiniDenied();
+  return digest(hash);
+}
+
+export async function verifyMiniPassword(body: unknown) {
+  const input = credentials.parse(body);
+  const pending = consume("challenge", input.challenge);
+  allowed(pending.appId, pending.clientId);
+  limit(pending.identity, input.email);
+  const row = db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).get();
+  if (!row) throw new MiniDenied();
+  const version = credentialVersion(row.id);
+  const user = await verifyEmailPassword(input);
+  if (!user || user.id !== row.id || credentialVersion(user.id) !== version) throw new MiniDenied();
+  allowed(pending.appId, pending.clientId, user.id);
+  return { proof: issue("proof", { ...pending, userId: user.id, credentialVersion: version }) };
+}
+
+/** 只有登记的机密客户端可以提交已核验的微信摘要，且不能指定用户 ID。 */
+export async function miniClientRequest(body: unknown) {
+  const input = requestSchema.parse(body);
+  const { appid: appId, client_id: clientId } = input;
+  const client = await verifyOAuthClientSecret(clientId, input.client_secret);
+  if (!client || client.clientSecret !== allowed(appId, clientId).clientSecret) throw new MiniDenied();
+  const namespace = miniNamespace(appId);
+  if (input.action === "check" || input.action === "lookup") {
+    const account = db.select().from(authAccounts).where(and(eq(authAccounts.providerId, namespace),
+      input.action === "check" ? eq(authAccounts.id, input.binding) : eq(authAccounts.accountId, input.identity))).get();
+    if (account) {
+      allowed(appId, clientId, account.userId);
+      return { sub: account.userId, binding: account.id };
+    }
+    if (input.action === "check") throw new MiniDenied();
+    return { challenge: issue("challenge", { appId, clientId, identity: input.identity }) };
+  }
+  const pending = input.action === "redeem" ? consume("proof", input.proof) : consume("grant", input.grant);
+  if (pending.appId !== appId || pending.clientId !== clientId || pending.identity !== input.identity || !pending.userId)
+    throw new MiniDenied();
+  const sub = pending.userId;
+  allowed(appId, clientId, sub);
+  if (credentialVersion(sub) !== pending.credentialVersion) throw new MiniDenied();
+  if (input.action === "redeem") return { sub, grant: issue("grant", pending) };
+  // 业务服务已确认该 subject 的成员资格，绑定与审计复用账号中心事务。
+  try { linkIdentity(sub, namespace, pending.identity); }
+  catch (error) {
+    if (error instanceof Error && ["identity_already_linked", "provider_already_linked", "account_unavailable"].includes(error.message))
+      throw new MiniDenied();
+    throw error;
+  }
+  const account = db.select().from(authAccounts).where(and(eq(authAccounts.providerId, namespace),
+    eq(authAccounts.accountId, pending.identity), eq(authAccounts.userId, sub))).get();
+  if (!account) throw new MiniDenied();
+  return { sub, binding: account.id };
+}
