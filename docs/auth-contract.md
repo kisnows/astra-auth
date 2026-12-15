@@ -57,3 +57,11 @@
 - 保持既有公开 issuer、用户 ID、客户端 ID/授权和 cookie 设置。单纯移动源代码不触发账号迁移。
 - 保留旧镜像回滚路径；对登录、回调、拒绝未授权用户和授权撤销执行验收。
 - 接入方显式预置的应急访问配置由其自身维护，不因本仓库迁移改变绑定主体、有效期或撤销机制。
+
+### Astra 原生登录与首方授权
+
+- 新能力默认关闭。仅 AUTH_ASTRA_APP_ID 与 AUTH_ASTRA_APP_SECRET 指定的独立小程序由 Auth 直接执行 code2Session。该 AppID 不得同时登记为业务客户端。拒绝客户端声明 OpenID、UnionID 或用户 ID。账号按 AppID 与 OpenID 摘要定位。
+- /api/wechat-mini 的 JSON action 分支每次使用新的微信 code。profile 仅查询，register 需用户选择创建普通账号，bind 显式验证已有邮箱密码。仅微信身份的账号使用不可投递、不能通过邮箱校验的内部唯一键 wx:UUID，未验证、不发邮件、不输出为 OIDC 邮箱。不按昵称或邮箱自动合并，不授予业务成员权限。
+- describe 与 approve 按已登记的来源 AppID、业务端 challenge 及当前 Astra 绑定核实授权。仅用户确认后返回 60 秒 proof，经原小程序返回通道交付。原服务再次核验本小程序微信身份并执行 redeem、准入、confirm。核销阶段检查源绑定和目标权限，拒绝过期、重放或撤权。
+- voice 签发一次性 60 秒语音凭证。voice-check 仅限持有独立 AUTH_ASTRA_VOICE_SECRET 的转写服务核销，重查绑定与账号状态，不返回身份资料。录音仅供转写，笔记按账号在设备保存。
+- 启用 AUTH_ASTRA_WEB_LOGIN=1 后允许从站内发起扫码。小程序码仅含 120 秒随机 scene。展示来源应用和设备描述，用户明确批准后，仅同源、持有原浏览器凭据的请求可一次性创建网站会话。拒绝、过期或撤权终止流程。扫码不替代敏感操作的近期验证。

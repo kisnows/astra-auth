@@ -22,6 +22,8 @@ export async function getAccountOverview(user: PublicAuthUser) {
   ]);
   const byNamespace = new Map(providers.map((provider) => [identityNamespace(provider), provider]));
   const miniNames = new Map(miniApps().map(a => [miniNamespace(a.appId), a.name]));
+  if (process.env.AUTH_ASTRA_APP_ID && process.env.AUTH_ASTRA_APP_SECRET)
+    miniNames.set(miniNamespace(process.env.AUTH_ASTRA_APP_ID), "Astra");
   const connections = accounts.map((account) => {
     if (account.namespace.startsWith("external:wechat-mini:")) {
       const name = miniNames.get(account.namespace);

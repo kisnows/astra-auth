@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { astraRequest } from "@/server/federation/astra";
 import { noStore } from "@/server/federation/http";
 import { MiniDenied, MiniLimited, miniClientRequest, verifyMiniPassword } from "@/server/federation/wechat-mini";
 
@@ -26,7 +27,8 @@ export async function POST(request: Request) {
     const type = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     const body = await readBody(request);
     if (type === "application/json") {
-      return noStore(NextResponse.json(await verifyMiniPassword(JSON.parse(body))));
+      const data = JSON.parse(body);
+      return noStore(NextResponse.json(data?.action ? await astraRequest(data) : await verifyMiniPassword(data)));
     }
     if (type !== "application/x-www-form-urlencoded") throw new MiniDenied();
     const form = new URLSearchParams(body);

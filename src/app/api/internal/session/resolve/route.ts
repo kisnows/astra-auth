@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       },
       user: {
         id: sessionUser.id,
-        email: sessionUser.email,
+        email: sessionUser.email.startsWith("wx:") ? "" : sessionUser.email,
         name: sessionUser.name,
         image: sessionUser.image,
         emailVerified: Boolean(sessionUser.emailVerified),

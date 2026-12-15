@@ -150,6 +150,7 @@ function safeReturnPath(raw?: string | null) {
  */
 export async function requestPasswordReset(input: { email: string; returnTo?: string | null }) {
   const email = normalizeEmail(input.email);
+  if (email.startsWith("wx:")) return;
   const [user] = await db.select({ id: users.id, email: users.email, isDisabled: users.isDisabled, passwordHash: users.passwordHash })
     .from(users).where(eq(users.email, email)).limit(1);
   if (!user || user.isDisabled) return;
@@ -203,7 +204,7 @@ export async function resetPasswordWithToken(token: string, newPassword: string)
 export async function sendEmailVerification(userId: string): Promise<"sent" | "already_verified" | "rate_limited" | "unavailable"> {
   const [user] = await db.select({ email: users.email, emailVerified: users.emailVerified, isDisabled: users.isDisabled })
     .from(users).where(eq(users.id, userId)).limit(1);
-  if (!user || user.isDisabled) return "unavailable";
+  if (!user || user.isDisabled || user.email.startsWith("wx:")) return "unavailable";
   if (user.emailVerified) return "already_verified";
   let token: string;
   try { token = await issueToken("email_verification", userId, EMAIL_VERIFICATION_TTL_MS); }

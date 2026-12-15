@@ -25,5 +25,5 @@ export async function resolveAuthenticatedUserFromRequest(request: Request) {
     return null;
   }
 
-  return row;
+  return row.email.startsWith("wx:") ? { ...row, email: "" } : row;
 }

@@ -24,5 +24,6 @@ export default async function AuthSignInPage({ searchParams }: {
     redirect(target);
   }
   const application = await resolveLoginApplication(params.callbackUrl);
-  return <SignInClient redirectAllowlist={redirectAllowlist} application={application} />;
+  return <SignInClient redirectAllowlist={redirectAllowlist} application={application}
+    scanEnabled={process.env.AUTH_ASTRA_WEB_LOGIN === "1" && Boolean(process.env.AUTH_ASTRA_APP_ID && process.env.AUTH_ASTRA_APP_SECRET)} />;
 }

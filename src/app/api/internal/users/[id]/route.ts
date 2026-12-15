@@ -62,7 +62,7 @@ export async function PATCH(
     {
       user: {
         id: updated.id,
-        email: updated.email,
+        email: updated.email.startsWith("wx:") ? "" : updated.email,
         name: updated.name,
         image: updated.image,
         emailVerified: Boolean(updated.emailVerified),
