@@ -2,6 +2,7 @@ import { and, eq, like } from "drizzle-orm";
 import db from "@/server/db";
 import { authAccounts, users } from "@/server/db/schema";
 import { identityNamespace, readProviders } from "./config";
+import { miniApps, miniNamespace } from "./wechat-mini";
 import { resolveCredentialPasswordHash, type PublicAuthUser } from "@/server/services/auth/session";
 
 const supportedPlatforms = [
@@ -20,7 +21,13 @@ export async function getAccountOverview(user: PublicAuthUser) {
     db.select({ passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(eq(users.id, user.id)).limit(1),
   ]);
   const byNamespace = new Map(providers.map((provider) => [identityNamespace(provider), provider]));
+  const miniNames = new Map(miniApps().map(a => [miniNamespace(a.appId), a.name]));
   const connections = accounts.map((account) => {
+    if (account.namespace.startsWith("external:wechat-mini:")) {
+      const name = miniNames.get(account.namespace);
+      return { id: account.id, name: name ? `微信小程序 · ${name}` : "微信小程序", providerId: null,
+        mini: true, enabled: Boolean(name), linkedAt: account.createdAt?.toISOString() ?? null };
+    }
     const provider = byNamespace.get(account.namespace);
     return { id: account.id, name: provider?.name ?? "已停用的身份源", providerId: provider?.id ?? null,
       enabled: provider?.enabled ?? false, linkedAt: account.createdAt?.toISOString() ?? null };
