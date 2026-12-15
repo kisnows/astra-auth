@@ -23,17 +23,38 @@ if [[ ! "$EXPECTED_IMAGE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   printf 'EXPECTED_IMAGE_SHA256 must be a 64-character lowercase hex SHA-256\n' >&2
   exit 1
 fi
-image_checksum="$(sha256sum -- "$IMAGE_ARCHIVE" | awk '{print $1}')"
-if [[ "$image_checksum" != "$EXPECTED_IMAGE_SHA256" ]]; then
-  printf 'image archive SHA-256 does not match EXPECTED_IMAGE_SHA256\n' >&2
-  exit 1
-fi
 if [[ "$RACKNERD_STANDBY_DIR" != /* || "$RACKNERD_STANDBY_DIR" == *$'\n'* ]]; then
   printf 'RACKNERD_STANDBY_DIR must be an absolute path\n' >&2
   exit 1
 fi
 
-docker load --input "$IMAGE_ARCHIVE" >/dev/null
+# 只读取普通文件，将镜像复制到 staging 用户不可写的私有目录。
+# 校验和 Docker load 均使用这份副本，不再读取上传路径。
+image_scratch="$(mktemp -d /tmp/astra-auth-image.XXXXXXXX)"
+trap 'rm -rf -- "$image_scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+private_image="$image_scratch/image.tar.gz"
+python3 - "$IMAGE_ARCHIVE" "$private_image" <<'COPY_IMAGE'
+import os
+import shutil
+import stat
+import sys
+
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+with os.fdopen(fd, "rb") as source:
+    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+        sys.exit("image archive must be a regular file")
+    with open(sys.argv[2], "xb") as destination:
+        shutil.copyfileobj(source, destination)
+COPY_IMAGE
+image_checksum="$(sha256sum -- "$private_image" | awk '{print $1}')"
+if [[ "$image_checksum" != "$EXPECTED_IMAGE_SHA256" ]]; then
+  printf 'image archive SHA-256 does not match EXPECTED_IMAGE_SHA256\n' >&2
+  exit 1
+fi
+docker load --input "$private_image" >/dev/null
+rm -f -- "$private_image"
 image="astra-auth:$EXPECTED_REVISION"
 metadata="$(docker image inspect "$image" --format '{{json .Config.Labels}}|{{.Os}}|{{.Architecture}}')"
 if [[ "$metadata" != *"org.opencontainers.image.revision\":\"$EXPECTED_REVISION\""* ]]; then

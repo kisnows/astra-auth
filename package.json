@@ -12,7 +12,7 @@
     "admin:password-reset-link": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/create-admin-password-reset-link.mjs",
     "migrate:auth": "tsx scripts/migrate-auth.ts",
     "lint": "node scripts/lint.mjs",
-    "test": "vitest run && node --test scripts/bootstrap-auth-migration.test.mjs",
+    "test": "vitest run && node --test scripts/bootstrap-auth-migration.test.mjs && python3 scripts/release-regression.test.py",
     "test:migrations": "node --test scripts/bootstrap-auth-migration.test.mjs",
     "test:watch": "vitest --watch",
     "check": "pnpm lint && pnpm test && pnpm build"

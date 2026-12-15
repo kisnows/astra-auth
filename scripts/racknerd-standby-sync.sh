@@ -55,46 +55,49 @@ sftp_args=(
   -o UserKnownHostsFile="$RACKNERD_KNOWN_HOSTS"
   -o HostKeyAlias="$RACKNERD_HOST_KEY_ALIAS"
 )
-remote_tmp="$RACKNERD_SFTP_DIR/$archive_name.partial"
-remote_manifest_tmp="$RACKNERD_SFTP_DIR/$archive_name.sha256.partial"
+scratch="$(mktemp -d)"
+transfer_id="${scratch##*/}"
+remote_tmp="$RACKNERD_SFTP_DIR/$archive_name.$transfer_id.partial"
+remote_manifest_tmp="$RACKNERD_SFTP_DIR/$archive_name.sha256.$transfer_id.partial"
 remote_archive="$RACKNERD_SFTP_DIR/$archive_name"
 remote_manifest="$RACKNERD_SFTP_DIR/$archive_name.sha256"
 
-tmp_files=()
 sync_succeeded=0
+transfer_started=0
 published_archive=0
 published_manifest=0
 make_batch() {
-  local batch
-  batch="$(mktemp)"
-  tmp_files+=("$batch")
-  printf '%s\n' "$batch"
+  mktemp "$scratch/batch.XXXXXXXX"
 }
 run_batch() {
   local batch="$1"
   sftp "${sftp_args[@]}" -b "$batch" "$RACKNERD_SSH_TARGET"
 }
 cleanup() {
-  local batch
-  if [[ "$sync_succeeded" == 1 ]]; then
-    rm -f -- "${tmp_files[@]:-}"
-    return
+  local batch status=$?
+  trap - EXIT
+  if [[ "$sync_succeeded" == 0 && "$transfer_started" == 1 ]]; then
+    batch="$scratch/cleanup"
+    # SFTP 的 - 前缀使单条删除失败后仍继续；先撤掉完成标记。
+    {
+      if [[ "$published_manifest" == 1 ]]; then
+        printf '%s\n' "-rm $remote_manifest"
+      fi
+      if [[ "$published_archive" == 1 ]]; then
+        printf '%s\n' "-rm $remote_archive"
+      fi
+      printf '%s\n' "-rm $remote_tmp" "-rm $remote_manifest_tmp"
+    } > "$batch"
+    if ! run_batch "$batch" >/dev/null; then
+      printf 'SFTP cleanup connection failed; inspect snapshot %s\n' "$archive_name" >&2
+    fi
   fi
-  batch="$(mktemp)"
-  {
-    printf 'rm %s\n' "$remote_tmp"
-    printf 'rm %s\n' "$remote_manifest_tmp"
-    if [[ "$published_archive" == 1 ]]; then
-      printf 'rm %s\n' "$remote_archive"
-    fi
-    if [[ "$published_manifest" == 1 ]]; then
-      printf 'rm %s\n' "$remote_manifest"
-    fi
-  } > "$batch"
-  sftp "${sftp_args[@]}" -b "$batch" "$RACKNERD_SSH_TARGET" >/dev/null 2>&1 || true
-  rm -f -- "$batch" "${tmp_files[@]:-}"
+  rm -rf -- "$scratch" || true
+  exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Refuse to overwrite a snapshot or any in-progress transfer. This check is
 # deliberately separate from upload because the restricted account has no
@@ -107,7 +110,8 @@ remote_exists() {
   run_batch "$batch" >/dev/null 2>&1
 }
 
-for remote_path in "$remote_tmp" "$remote_manifest_tmp" "$remote_archive" "$remote_manifest"; do
+for remote_path in "$RACKNERD_SFTP_DIR/$archive_name.partial" \
+  "$RACKNERD_SFTP_DIR/$archive_name.sha256.partial" "$remote_archive" "$remote_manifest"; do
   if remote_exists "$remote_path"; then
     printf 'remote snapshot or transfer marker already exists for %s\n' "$archive_name" >&2
     exit 1
@@ -119,11 +123,11 @@ upload_batch="$(make_batch)"
   printf 'put -p %s %s\n' "$AUTH_BACKUP_SOURCE" "$remote_tmp"
   printf 'chmod 600 %s\n' "$remote_tmp"
 } > "$upload_batch"
+transfer_started=1
 run_batch "$upload_batch" >/dev/null
 
 # Read the uploaded .partial file back through SFTP before publishing it.
-verify_path="$(mktemp)"
-tmp_files+=("$verify_path")
+verify_path="$scratch/verify_path"
 verify_batch="$(make_batch)"
 printf 'get %s %s\n' "$remote_tmp" "$verify_path" > "$verify_batch"
 run_batch "$verify_batch" >/dev/null
@@ -133,8 +137,7 @@ if [[ "$remote_checksum" != "$checksum" ]]; then
   exit 1
 fi
 
-manifest_path="$(mktemp)"
-tmp_files+=("$manifest_path")
+manifest_path="$scratch/manifest_path"
 printf '%s  %s\n' "$checksum" "$archive_name" > "$manifest_path"
 manifest_upload_batch="$(make_batch)"
 {
@@ -164,8 +167,7 @@ manifest_mode_batch="$(make_batch)"
 printf 'chmod 600 %s\n' "$remote_manifest" > "$manifest_mode_batch"
 run_batch "$manifest_mode_batch" >/dev/null
 
-final_verify="$(mktemp)"
-tmp_files+=("$final_verify")
+final_verify="$scratch/final_verify"
 final_verify_batch="$(make_batch)"
 printf 'get %s %s\n' "$remote_archive" "$final_verify" > "$final_verify_batch"
 run_batch "$final_verify_batch" >/dev/null
