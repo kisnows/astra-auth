@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import db from "@/server/db";
 import { authVerifications as tickets } from "@/server/db/schema";
-import { MiniDenied, MiniLimited, requireAstraBinding } from "./wechat-mini";
+import { limit, MiniDenied, MiniLimited, requireAstraBinding } from "./wechat-mini";
 import { resolveLoginApplication } from "@/server/oidc/login-application";
 
 const kind = "mini:browser";
@@ -27,8 +27,10 @@ async function image(config: { appid: string; secret: string }, scene: string) {
   return "data:" + type + ";base64," + Buffer.from(await res.arrayBuffer()).toString("base64");
 }
 
-export async function beginScan(config: { appid: string; secret: string }, callback: string, agent: string) {
+export async function beginScan(config: { appid: string; secret: string }, callback: string, agent: string, source: string) {
   enabled();
+  const bucket = "scan:" + digest(source);
+  limit(bucket, bucket);
   const app = await resolveLoginApplication(callback);
   const scene = randomBytes(18).toString("base64url");
   const browser = randomBytes(32).toString("base64url");
@@ -42,7 +44,12 @@ export async function beginScan(config: { appid: string; secret: string }, callb
     tx.insert(tickets).values({ id: digest(scene), identifier: kind, value: JSON.stringify(data),
       expiresAt: new Date(Date.now() + 120000) }).run();
   }, { behavior: "immediate" });
-  return { scene, browser, match, image: await image(config, scene) };
+  try {
+    return { scene, browser, match, image: await image(config, scene) };
+  } catch (error) {
+    db.delete(tickets).where(and(eq(tickets.id, digest(scene)), eq(tickets.identifier, kind))).run();
+    throw error;
+  }
 }
 
 function read(scene: string) {

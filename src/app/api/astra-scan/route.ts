@@ -5,7 +5,7 @@ import { astraConfig } from "@/server/federation/astra";
 import { beginScan, pollScan } from "@/server/federation/astra-scan";
 import { resolveAuthCookieOptions } from "@/server/services/auth/config";
 import { createSession } from "@/server/services/auth/session";
-import { MiniDenied } from "@/server/federation/wechat-mini";
+import { MiniDenied, MiniLimited } from "@/server/federation/wechat-mini";
 
 export const runtime = "nodejs";
 const schema = z.union([
@@ -24,20 +24,21 @@ export async function POST(request: NextRequest) {
     const cookie = { httpOnly: true, secure: options.secure, sameSite: "strict" as const, path: "/api/astra-scan" };
     const key = "astra_scan";
     if (input.action === "start") {
-      const { browser, ...visible } = await beginScan(astraConfig(), input.callback, agent);
+      const { browser, ...visible } = await beginScan(astraConfig(), input.callback, agent, request.headers.get("x-real-ip")?.trim() || "unknown");
       const response = NextResponse.json(visible);
       response.cookies.set(key, browser, { ...cookie, maxAge: 120 });
       return noStore(response);
     }
     const id = pollScan(input.scene, request.cookies.get(key)?.value || "", input.action === "cancel");
     const response = NextResponse.json({ approved: Boolean(id) });
-    if (id || input.action === "cancel") response.cookies.set(key, "", { ...cookie, maxAge: 0 });
+    // 取消只核销对应票据，避免延迟响应覆盖新扫码凭据。
+    if (id) response.cookies.set(key, "", { ...cookie, maxAge: 0 });
     if (id) {
       const created = await createSession({ userId: id, userAgent: agent });
       response.cookies.set(options.name, created.token, options);
     }
     return noStore(response);
-  } catch {
-    return noStore(NextResponse.json({ error: "scan_unavailable" }, { status: 403 }));
+  } catch (error) {
+    return noStore(NextResponse.json({ error: "scan_unavailable" }, { status: error instanceof MiniLimited ? 429 : 403 }));
   }
 }

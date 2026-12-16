@@ -5,7 +5,7 @@ import { LoginApplicationHeader } from "@/app/login-application-header";
 
 import { DEFAULT_AUTH_REDIRECT, resolveAuthRedirect } from "@/lib/auth-redirect";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { FederationButtons } from "./FederationButtons";
 import { AstraScan } from "./AstraScan";
 import { useSearchParams } from "next/navigation";
@@ -55,6 +55,7 @@ function SignInContent({ redirectAllowlist, application, scanEnabled }: SignInCl
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const completeScan = useCallback(() => replaceAfterAuth(callbackUrl || DEFAULT_REDIRECT), [callbackUrl]);
 
   useEffect(() => {
     // 客户端事件绑定完成前禁用提交，避免浏览器原生 GET 提交把密码暴露在 URL 中。
@@ -155,7 +156,7 @@ function SignInContent({ redirectAllowlist, application, scanEnabled }: SignInCl
           </form>
           <FederationButtons returnTo={callbackUrl} />
           {scanEnabled && hydrated && <AstraScan key={callbackUrl} callback={callbackUrl}
-            onSuccess={() => replaceAfterAuth(callbackUrl || DEFAULT_REDIRECT)} />}
+            onSuccess={completeScan} />}
           {error ? <div className="auth-alert">{error}</div> : null}
           <div className="auth-footer">
             <span>还没有账号？</span>

@@ -162,6 +162,49 @@ describe("Astra 独立小程序", () => {
     expect((await send({ action: "redeem", identity: "b".repeat(64), proof: next.proof })).status).toBe(403);
   }, 15000);
 
+  it("不对微信专用账号强制改密，已有凭证按会话身份复核", async () => {
+    await ok(native("register"), true);
+    const u = orm.db.select().from(orm.schema.users).all().find(row => row.id !== sub)!;
+    const auth = await import("@/server/services/auth/session");
+    const { POST } = await import("@/app/api/admin/users/[userId]/reset-password/route");
+    const { reauthenticate } = await import("@/server/federation/http");
+    const { hashPassword } = await import("@/server/services/identity/password");
+    vi.stubEnv("AUTH_ADMIN_ALLOWLIST", sub);
+    vi.stubEnv("AUTH_COOKIE_PREFIX", "fixture");
+    const request = async (userId: string) => new Request("https://auth.example.com/", {
+      method: "POST", headers: { cookie: "fixture.session_token=" + (await auth.createSession({ userId })).token },
+      body: JSON.stringify({ newPassword: password }),
+    });
+    expect((await POST(await request(sub), { params: Promise.resolve({ userId: u.id }) })).status).toBe(409);
+    expect((await ok(native("profile"), true)).linked).toBe(true);
+    await auth.upsertCredentialPassword({ userId: u.id, passwordHash: await hashPassword(password), mustChangePassword: false });
+    const req = await request(u.id);
+    expect((await reauthenticate(req, password)).id).toBe(u.id);
+    await expect(reauthenticate(req, "wrong")).rejects.toThrow();
+  }, 15000);
+
+  it("制码失败释放待扫码名额，按来源限速，取消不覆盖新扫码 Cookie", async () => {
+    const { POST } = await import("@/app/api/astra-scan/route");
+    const { NextRequest } = await import("next/server");
+    const origin = "https://auth.example.com";
+    const web = (body: object, cookie = "", ip = "192.0.2.1") => POST(new NextRequest(origin + "/api/astra-scan", {
+      method: "POST", headers: { origin, "content-type": "application/json", cookie, "x-real-ip": ip }, body: JSON.stringify(body),
+    }));
+    const start = { action: "start", callback: "/account" };
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    expect((await web(start)).status).toBe(403);
+    expect(orm.db.select().from(orm.schema.authVerifications).all().filter(t => t.identifier === "mini:browser")).toHaveLength(0);
+    const first = await web(start);
+    const cookie = first.headers.get("set-cookie")!.split(";")[0];
+    const { scene } = await first.json();
+    const cancelled = await web({ action: "cancel", scene }, cookie);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.headers.has("set-cookie")).toBe(false);
+    for (let i = 0; i < 6; i++) expect((await web(start)).status).toBe(200);
+    expect((await web(start)).status).toBe(429);
+    expect((await web(start, "", "192.0.2.2")).status).toBe(200);
+  });
+
   it("扫码仅原浏览器可领取，拒绝重放、过期、跨站和取消后的请求", async () => {
     const { POST } = await import("@/app/api/astra-scan/route");
     const { NextRequest } = await import("next/server");

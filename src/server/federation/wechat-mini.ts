@@ -75,6 +75,7 @@ export function consume(kind: Purpose, value: string): Pending {
 export function limit(identityHash: string, email: string) {
   const key = "mini:attempt:" + digest(email.toLowerCase());
   db.transaction(tx => {
+    tx.delete(tickets).where(and(like(tickets.identifier, "mini:attempt:%"), lte(tickets.expiresAt, new Date()))).run();
     const count = tx.select({ n: sql<number>`count(*)` }).from(tickets).where(and(
       like(tickets.identifier, "mini:attempt:%"), gt(tickets.expiresAt, new Date()),
       or(eq(tickets.identifier, key), eq(tickets.value, identityHash)))).get();

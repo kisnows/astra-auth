@@ -60,6 +60,9 @@
 
 ### Astra 原生登录与首方授权
 
+- 未设置真实邮箱的账号禁止管理员强制重置邮箱密码。已登录用户有密码时按当前身份校验密码，不用对外隐藏后的邮箱查找账号。
+- 扫码请求按网关覆盖的来源地址和全局并发数限制。制码失败立即释放待扫码名额。取消仅作废本次请求，不清除后来创建的浏览器凭据。
+
 - 新能力默认关闭。仅 AUTH_ASTRA_APP_ID 与 AUTH_ASTRA_APP_SECRET 指定的独立小程序由 Auth 直接执行 code2Session。该 AppID 不得同时登记为业务客户端。拒绝客户端声明 OpenID、UnionID 或用户 ID。账号按 AppID 与 OpenID 摘要定位。
 - /api/wechat-mini 的 JSON action 分支每次使用新的微信 code。profile 仅查询，register 需用户选择创建普通账号，bind 显式验证已有邮箱密码。仅微信身份的账号使用不可投递、不能通过邮箱校验的内部唯一键 wx:UUID，未验证、不发邮件、不输出为 OIDC 邮箱。不按昵称或邮箱自动合并，不授予业务成员权限。
 - describe 与 approve 按已登记的来源 AppID、业务端 challenge 及当前 Astra 绑定核实授权。仅用户确认后返回 60 秒 proof，经原小程序返回通道交付。原服务再次核验本小程序微信身份并执行 redeem、准入、confirm。核销阶段检查源绑定和目标权限，拒绝过期、重放或撤权。
