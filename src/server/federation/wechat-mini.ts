@@ -39,7 +39,8 @@ export function miniApps() {
   return apps;
 }
 
-function allowed(appId: string, clientId: string, userId?: string) {
+export function allowed(appId: string, clientId: string, userId?: string) {
+  if (appId === process.env.AUTH_ASTRA_APP_ID) throw new MiniDenied();
   if (!miniApps().some(a => a.appId === appId && a.clientId === clientId)) throw new MiniDenied();
   const client = db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId)).get();
   if (!client || client.status !== "active" || !clientSupportsScopes(client, "openid")) throw new MiniDenied();
@@ -50,11 +51,11 @@ function allowed(appId: string, clientId: string, userId?: string) {
   return client;
 }
 
-type Pending = { appId: string; clientId: string; identity: string; userId?: string; credentialVersion?: string };
-type Purpose = "challenge" | "proof" | "grant";
+type Pending = { appId: string; clientId: string; identity: string; userId?: string; credentialVersion?: string; sourceBinding?: string };
+type Purpose = "challenge" | "proof" | "grant" | "voice";
 
 // 仅保存票据摘要，按用途隔离。真实 OpenID 和密码均不写入临时记录。
-function issue(kind: Purpose, pending: Pending) {
+export function issue(kind: Purpose, pending: Pending) {
   const value = randomBytes(32).toString("base64url");
   const now = new Date();
   db.delete(tickets).where(and(like(tickets.identifier, "mini:%"), lte(tickets.expiresAt, now))).run();
@@ -63,7 +64,7 @@ function issue(kind: Purpose, pending: Pending) {
   return value;
 }
 
-function consume(kind: Purpose, value: string): Pending {
+export function consume(kind: Purpose, value: string): Pending {
   const row = db.delete(tickets).where(and(eq(tickets.id, digest(value)), eq(tickets.identifier, "mini:" + kind),
     gt(tickets.expiresAt, new Date()))).returning().get();
   if (!row) throw new MiniDenied();
@@ -71,9 +72,10 @@ function consume(kind: Purpose, value: string): Pending {
 }
 
 // 每次校验都必须有微信验证产生的新挑战。限制同一微信和同一账号的尝试次数。
-function limit(identityHash: string, email: string) {
+export function limit(identityHash: string, email: string) {
   const key = "mini:attempt:" + digest(email.toLowerCase());
   db.transaction(tx => {
+    tx.delete(tickets).where(and(like(tickets.identifier, "mini:attempt:%"), lte(tickets.expiresAt, new Date()))).run();
     const count = tx.select({ n: sql<number>`count(*)` }).from(tickets).where(and(
       like(tickets.identifier, "mini:attempt:%"), gt(tickets.expiresAt, new Date()),
       or(eq(tickets.identifier, key), eq(tickets.value, identityHash)))).get();
@@ -83,7 +85,7 @@ function limit(identityHash: string, email: string) {
 }
 
 // 口令变更后，旧密码签发的短期凭据不能再用于绑定。
-function credentialVersion(userId: string) {
+export function credentialVersion(userId: string) {
   const user = db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, userId)).get();
   const legacy = db.select({ hash: authAccounts.password }).from(authAccounts)
     .where(and(eq(authAccounts.userId, userId), eq(authAccounts.providerId, "credential"))).get();
@@ -128,7 +130,9 @@ export async function miniClientRequest(body: unknown) {
     throw new MiniDenied();
   const sub = pending.userId;
   allowed(appId, clientId, sub);
-  if (credentialVersion(sub) !== pending.credentialVersion) throw new MiniDenied();
+  if (pending.sourceBinding) {
+    requireAstraBinding(sub, pending.sourceBinding);
+  } else if (credentialVersion(sub) !== pending.credentialVersion) throw new MiniDenied();
   if (input.action === "redeem") return { sub, grant: issue("grant", pending) };
   // 业务服务已确认该 subject 的成员资格，绑定与审计复用账号中心事务。
   try { linkIdentity(sub, namespace, pending.identity); }
@@ -141,4 +145,14 @@ export async function miniClientRequest(body: unknown) {
     eq(authAccounts.accountId, pending.identity), eq(authAccounts.userId, sub))).get();
   if (!account) throw new MiniDenied();
   return { sub, binding: account.id };
+}
+
+/** 签发后的任何阶段解绑或停用，均须拒绝原凭据。 */
+export function requireAstraBinding(userId: string, binding: string) {
+  const id = process.env.AUTH_ASTRA_APP_ID;
+  if (!id || !process.env.AUTH_ASTRA_APP_SECRET || miniApps().some(a => a.appId === id)) throw new MiniDenied();
+  const row = db.select().from(authAccounts).innerJoin(users, eq(users.id, authAccounts.userId))
+    .where(and(eq(authAccounts.id, binding), eq(authAccounts.providerId, miniNamespace(id)),
+      eq(users.id, userId), eq(users.isDisabled, false), eq(users.mustChangePassword, false))).get();
+  if (!row) throw new MiniDenied();
 }

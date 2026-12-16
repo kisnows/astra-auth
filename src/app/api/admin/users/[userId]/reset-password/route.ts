@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { resolveAdminUserFromRequest } from "@/server/admin/guard";
 import db from "@/server/db";
-import { adminAuditLogs, authSessions } from "@/server/db/schema";
+import { adminAuditLogs, authSessions, users } from "@/server/db/schema";
 import { upsertCredentialPassword } from "@/server/services/auth/session";
 import { hashPassword } from "@/server/services/identity/password";
 
@@ -21,6 +21,11 @@ export async function POST(
   }
 
   const { userId } = await context.params;
+  // 未绑定邮箱的微信账号无法通过邮箱密码入口完成强制改密。
+  const target = db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get();
+  if (!target || target.email.startsWith("wx:")) {
+    return NextResponse.json({ error: "email_login_unavailable" }, { status: 409 });
+  }
   const payload = (await request.json().catch(() => null)) as
     | { newPassword?: string }
     | null;

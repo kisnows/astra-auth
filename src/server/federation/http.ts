@@ -2,7 +2,8 @@ import type { NextResponse } from "next/server";
 import { publicOrigin } from "./config";
 import { consumeReauthentication } from "./reauthentication";
 import { readSessionTokenFromCookieHeader } from "@/server/internal-auth";
-import { getSessionByToken, resolveCredentialPasswordHash, verifyEmailPassword } from "@/server/services/auth/session";
+import { getSessionByToken, resolveCredentialPasswordHash } from "@/server/services/auth/session";
+import { verifyPassword } from "@/server/services/identity/password";
 import { resolveAuthenticatedUserFromRequest } from "@/server/auth-session";
 
 export function noStore(response: NextResponse) {
@@ -28,7 +29,6 @@ export async function reauthenticate(request: Request, password: unknown) {
     return user;
   }
   if (typeof password !== "string" || password.length > 1024) throw new Error("reauthentication_required");
-  const verified = await verifyEmailPassword({ email: user.email, password });
-  if (!verified || verified.id !== user.id) throw new Error("reauthentication_required");
+  if (!(await verifyPassword(password, hash))) throw new Error("reauthentication_required");
   return user;
 }

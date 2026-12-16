@@ -29,7 +29,7 @@ function toPublicUser(user: {
   // 统一对外用户结构，后续其它应用接入时只依赖这个稳定形状
   return {
     id: user.id,
-    email: user.email,
+    email: user.email.startsWith("wx:") ? "" : user.email,
     name: user.name ?? null,
   };
 }

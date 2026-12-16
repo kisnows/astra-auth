@@ -90,7 +90,7 @@ export async function POST(request: Request) {
     issuer: oidc.issuer,
     audience: clientId,
     subject: exchanged.user.id,
-    email: exchanged.user.email,
+    email: exchanged.user.email.startsWith("wx:") ? undefined : exchanged.user.email,
     emailVerified: Boolean(exchanged.user.emailVerified),
     name: exchanged.user.name,
     role: exchanged.user.role,

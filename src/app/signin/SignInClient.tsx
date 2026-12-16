@@ -5,11 +5,13 @@ import { LoginApplicationHeader } from "@/app/login-application-header";
 
 import { DEFAULT_AUTH_REDIRECT, resolveAuthRedirect } from "@/lib/auth-redirect";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { FederationButtons } from "./FederationButtons";
+import { AstraScan } from "./AstraScan";
 import { useSearchParams } from "next/navigation";
 
 type SignInClientProps = {
+  scanEnabled?: boolean;
   redirectAllowlist: string[];
   application?: LoginApplication | null;
 };
@@ -37,15 +39,15 @@ function replaceAfterAuth(url: string) {
 }
 
 /** 登录页外层：用 Suspense 包裹以兼容 useSearchParams 的 SSR 要求 */
-export function SignInClient({ redirectAllowlist, application }: SignInClientProps) {
+export function SignInClient({ redirectAllowlist, application, scanEnabled }: SignInClientProps) {
   return (
     <Suspense>
-      <SignInContent redirectAllowlist={redirectAllowlist} application={application} />
+      <SignInContent redirectAllowlist={redirectAllowlist} application={application} scanEnabled={scanEnabled} />
     </Suspense>
   );
 }
 
-function SignInContent({ redirectAllowlist, application }: SignInClientProps) {
+function SignInContent({ redirectAllowlist, application, scanEnabled }: SignInClientProps) {
   const searchParams = useSearchParams();
   // 中文注释：先用稳定默认值渲染，避免首屏 SSR/CSR 因 query 差异导致 hydration mismatch。
   const [callbackUrl, setCallbackUrl] = useState(DEFAULT_REDIRECT);
@@ -53,6 +55,7 @@ function SignInContent({ redirectAllowlist, application }: SignInClientProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const completeScan = useCallback(() => replaceAfterAuth(callbackUrl || DEFAULT_REDIRECT), [callbackUrl]);
 
   useEffect(() => {
     // 客户端事件绑定完成前禁用提交，避免浏览器原生 GET 提交把密码暴露在 URL 中。
@@ -152,6 +155,8 @@ function SignInContent({ redirectAllowlist, application }: SignInClientProps) {
             </button>
           </form>
           <FederationButtons returnTo={callbackUrl} />
+          {scanEnabled && hydrated && <AstraScan key={callbackUrl} callback={callbackUrl}
+            onSuccess={completeScan} />}
           {error ? <div className="auth-alert">{error}</div> : null}
           <div className="auth-footer">
             <span>还没有账号？</span>

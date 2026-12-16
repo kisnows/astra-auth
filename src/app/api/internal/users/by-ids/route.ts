@@ -40,7 +40,7 @@ export async function GET(request: Request) {
     {
       items: rows.map((row) => ({
         id: row.id,
-        email: row.email,
+        email: row.email.startsWith("wx:") ? "" : row.email,
         name: row.name,
         image: row.image,
         emailVerified: Boolean(row.emailVerified),

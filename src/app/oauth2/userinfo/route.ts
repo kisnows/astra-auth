@@ -23,7 +23,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     sub: record.userId,
-    email: record.email,
+    email: record.email.startsWith("wx:") ? undefined : record.email,
     email_verified: Boolean(record.emailVerified),
     name: record.name,
     role: record.role,

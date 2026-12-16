@@ -120,6 +120,7 @@ export function AccountClient({ initialData, isAdmin, mailAvailable }: { initial
       {notice && <p className={notice.error ? "auth-alert" : "account-notice"} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
       <section className="account-panel" aria-labelledby="security-title">
         <div className="account-section-heading"><h2 id="security-title">账户安全</h2><p>你的统一账号，可使用下方的登录方式进入。</p></div>
+        {!data.user.email ? <p>当前账号使用微信登录，尚未绑定邮箱。请保留微信登录方式。</p> : <>
         <div className="account-row" data-testid="account-email-verification">
           <div><h3>邮箱验证</h3><p>{data.emailVerified ? "已验证，忘记密码时可以通过邮箱找回。" : "尚未验证。验证后，忘记密码时可以通过邮箱找回。"}</p></div>
           <div className="account-row-actions">{data.emailVerified ? <span className="account-status">已验证</span>
@@ -130,15 +131,16 @@ export function AccountClient({ initialData, isAdmin, mailAvailable }: { initial
           <div><h3>邮箱与密码</h3><p>{data.user.email}</p></div>
           <div className="account-row-actions"><span className="account-status">{data.passwordEnabled ? "已设置" : "尚未设置密码"}</span><a className="admin-btn account-button-link" href="/account/password-reset?callbackUrl=%2Faccount">{data.passwordEnabled ? "修改密码" : "设置密码"}</a></div>
         </div>
+        </>}
       </section>
       <section className="account-panel" aria-labelledby="connections-title">
         <div className="account-section-heading"><h2 id="connections-title">已绑定的账号 <span className="account-count">{data.connections.length}</span></h2><p>这些第三方身份与当前账号关联，使用同一份数据和权限。</p></div>
         {data.connections.length ? data.connections.map((connection) => <div className="account-row" key={connection.id}>
-          <div><h3>{connection.name}</h3><p>{connection.enabled ? connection.mini ? "仅用于此小程序登录" : "可用于登录" : "平台已停用，暂不可用于登录"}{connection.linkedAt ? ` · ${connection.linkedAt.slice(0, 10)} 绑定` : ""}</p></div>
-          <button className="admin-btn" disabled={busy || (!data.passwordEnabled && !connection.mini && connection.enabled && availableConnections.length <= 1)} onClick={() => choose({ id: connection.id, name: connection.name, unlink: true })}>解除绑定</button>
+          <div><h3>{connection.name}</h3><p>{connection.enabled ? connection.mini ? "微信身份已关联" : "可用于登录" : "平台已停用，暂不可用于登录"}{connection.linkedAt ? ` · ${connection.linkedAt.slice(0, 10)} 绑定` : ""}</p></div>
+          <button className="admin-btn" disabled={busy || (!data.passwordEnabled && (!availableConnections.length || (!connection.mini && connection.enabled && availableConnections.length <= 1)))} onClick={() => choose({ id: connection.id, name: connection.name, unlink: true })}>解除绑定</button>
         </div>) : <div className="account-empty"><h3>还没有绑定第三方账号</h3><p>你可以继续使用邮箱和密码登录，也可以在下方添加登录方式。</p></div>}
       </section>
-      <section className="account-panel" aria-labelledby="platforms-title">
+      {(data.passwordEnabled || availableConnections.length > 0) && <section className="account-panel" aria-labelledby="platforms-title">
         <div className="account-section-heading"><h2 id="platforms-title">添加登录方式</h2><p>{data.passwordEnabled ? "验证当前密码后，前往对应平台完成授权。" : "先使用已有登录方式验证身份，再绑定另一个平台。"}</p></div>
         {data.platforms.map((platform) => {
           const linked = data.connections.some((connection) => connection.providerId === platform.id);
@@ -151,7 +153,7 @@ export function AccountClient({ initialData, isAdmin, mailAvailable }: { initial
         })}
         {isAdmin && <div className="account-panel-footer"><a className="auth-link" href="/admin/providers">查看平台配置状态与回调地址 →</a></div>}
         {!data.passwordEnabled && <p className="auth-subtitle">建议设置一个密码作为备用登录方式；至少保留一个可用的登录方式。</p>}
-      </section>
+      </section>}
       <footer className="account-footer">AstraOS · 统一身份与账号管理</footer>
     </div>
     <dialog className="account-dialog" ref={dialog} aria-labelledby="action-title" onCancel={(event) => { if (busy) event.preventDefault(); else choose(null); }}>

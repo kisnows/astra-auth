@@ -104,3 +104,134 @@ describe("微信小程序统一绑定", () => {
     }
   });
 });
+
+describe("Astra 独立小程序", () => {
+  const astra = "wx" + "9".repeat(16);
+  const secret = randomBytes(32).toString("hex");
+  const native = (action: string, data = {}) => ({ action, code: randomBytes(12).toString("hex"), ...data });
+  beforeEach(() => {
+    vi.stubEnv("AUTH_ASTRA_APP_ID", astra);
+    vi.stubEnv("AUTH_ASTRA_APP_SECRET", secret);
+    vi.stubEnv("AUTH_ASTRA_VOICE_SECRET", secret);
+    vi.stubEnv("AUTH_ASTRA_WEB_LOGIN", "1");
+    vi.stubEnv("AUTH_PUBLIC_URL", "https://auth.example.com");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("stable_token")) return Response.json({ access_token: "example" });
+      if (url.includes("getwxacodeunlimit")) return new Response("sample", { headers: { "content-type": "image/png" } });
+      return Response.json({ openid: "synthetic", unionid: "ignored" });
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("注册幂等、不凭昵称合并、不绕过业务白名单，一次性转写凭据", async () => {
+    expect(await ok(native("profile"), true)).toEqual({ linked: false });
+    expect((await send(native("register", { sub }), true)).status).toBe(403);
+    const first = await ok(native("register"), true);
+    expect(first.linked).toBe(true);
+    expect(await ok(native("register"), true)).toEqual(first);
+    const list = orm.db.select().from(orm.schema.users).all();
+    expect(list).toHaveLength(2);
+    expect(list.find(u => u.id !== sub)).toMatchObject({ emailVerified: false, passwordHash: null });
+    expect((await send(native("approve", { source: appid, challenge: await challenge() }), true)).status).toBe(403);
+    expect((await send(native("bind", { email, password }), true)).status).toBe(403);
+    const { ticket } = await ok(native("voice"), true);
+    const check = { action: "voice-check", ticket, secret };
+    expect((await send({ ...check, secret: "0".repeat(64) }, true)).status).toBe(403);
+    expect(await ok(check, true)).toEqual({ valid: true });
+    expect((await send(check, true)).status).toBe(403);
+    vi.stubEnv("AUTH_ASTRA_APP_ID", appid);
+    expect((await send(native("profile"), true)).status).toBe(403);
+    vi.stubEnv("AUTH_ASTRA_APP_ID", "");
+    expect((await send(native("register"), true)).status).toBe(403);
+  }, 15000);
+
+  it("原账号绑定与跨程序授权，来源校验、撤销、一次性核销", async () => {
+    expect((await send(native("bind", { email, password: "bad" }), true)).status).toBe(403);
+    await ok(native("bind", { email, password }), true);
+    const request = { source: appid, challenge: await challenge() };
+    expect(await ok(native("describe", request), true)).toEqual({ name: "示例" });
+    expect((await send(native("approve", { ...request, source: astra }), true)).status).toBe(403);
+    const { proof } = await ok(native("approve", request), true);
+    expect((await send(native("approve", request), true)).status).toBe(403);
+    const result = await ok({ action: "redeem", identity, proof });
+    expect(result.sub).toBe(sub);
+    const confirmed = await ok({ action: "confirm", identity, grant: result.grant });
+    expect(await ok({ action: "lookup", identity })).toEqual(confirmed);
+    const next = await ok(native("approve", { source: appid, challenge: (await ok({ action: "lookup", identity: "b".repeat(64) })).challenge }), true);
+    orm.db.delete(orm.schema.authAccounts).where(eq(orm.schema.authAccounts.providerId, "external:wechat-mini:" + astra)).run();
+    expect((await send({ action: "redeem", identity: "b".repeat(64), proof: next.proof })).status).toBe(403);
+  }, 15000);
+
+  it("不对微信专用账号强制改密，已有凭证按会话身份复核", async () => {
+    await ok(native("register"), true);
+    const u = orm.db.select().from(orm.schema.users).all().find(row => row.id !== sub)!;
+    const auth = await import("@/server/services/auth/session");
+    const { POST } = await import("@/app/api/admin/users/[userId]/reset-password/route");
+    const { reauthenticate } = await import("@/server/federation/http");
+    const { hashPassword } = await import("@/server/services/identity/password");
+    vi.stubEnv("AUTH_ADMIN_ALLOWLIST", sub);
+    vi.stubEnv("AUTH_COOKIE_PREFIX", "fixture");
+    const request = async (userId: string) => new Request("https://auth.example.com/", {
+      method: "POST", headers: { cookie: "fixture.session_token=" + (await auth.createSession({ userId })).token },
+      body: JSON.stringify({ newPassword: password }),
+    });
+    expect((await POST(await request(sub), { params: Promise.resolve({ userId: u.id }) })).status).toBe(409);
+    expect((await ok(native("profile"), true)).linked).toBe(true);
+    await auth.upsertCredentialPassword({ userId: u.id, passwordHash: await hashPassword(password), mustChangePassword: false });
+    const req = await request(u.id);
+    expect((await reauthenticate(req, password)).id).toBe(u.id);
+    await expect(reauthenticate(req, "wrong")).rejects.toThrow();
+  }, 15000);
+
+  it("制码失败释放待扫码名额，按来源限速，取消不覆盖新扫码 Cookie", async () => {
+    const { POST } = await import("@/app/api/astra-scan/route");
+    const { NextRequest } = await import("next/server");
+    const origin = "https://auth.example.com";
+    const web = (body: object, cookie = "", ip = "192.0.2.1") => POST(new NextRequest(origin + "/api/astra-scan", {
+      method: "POST", headers: { origin, "content-type": "application/json", cookie, "x-real-ip": ip }, body: JSON.stringify(body),
+    }));
+    const start = { action: "start", callback: "/account" };
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    expect((await web(start)).status).toBe(403);
+    expect(orm.db.select().from(orm.schema.authVerifications).all().filter(t => t.identifier === "mini:browser")).toHaveLength(0);
+    const first = await web(start);
+    const cookie = first.headers.get("set-cookie")!.split(";")[0];
+    const { scene } = await first.json();
+    const cancelled = await web({ action: "cancel", scene }, cookie);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.headers.has("set-cookie")).toBe(false);
+    for (let i = 0; i < 6; i++) expect((await web(start)).status).toBe(200);
+    expect((await web(start)).status).toBe(429);
+    expect((await web(start, "", "192.0.2.2")).status).toBe(200);
+  });
+
+  it("扫码仅原浏览器可领取，拒绝重放、过期、跨站和取消后的请求", async () => {
+    const { POST } = await import("@/app/api/astra-scan/route");
+    const { NextRequest } = await import("next/server");
+    const origin = "https://auth.example.com";
+    const web = (body: object, cookie = "", from = origin) => POST(new NextRequest(origin + "/api/astra-scan", {
+      method: "POST", headers: { origin: from, "content-type": "application/json", cookie }, body: JSON.stringify(body),
+    }));
+    await ok(native("register"), true);
+    const start = { action: "start", callback: "/account" };
+    expect((await web(start, "", "https://evil.example")).status).toBe(403);
+    const r = await web(start);
+    const cookie = r.headers.get("set-cookie")!.split(";")[0];
+    const { scene, match } = await r.json();
+    expect(scene).toHaveLength(24);
+    const poll = { action: "poll", scene };
+    expect((await web(poll, cookie)).headers.has("set-cookie")).toBe(false);
+    expect((await ok(native("scan", { scene, decision: "inspect" }), true)).match).toEqual(match);
+    await ok(native("scan", { scene, decision: "approve" }), true);
+    expect((await web(poll)).status).toBe(403);
+    expect((await web(poll, cookie)).headers.get("set-cookie")).toContain("HttpOnly");
+    expect(orm.db.select().from(orm.schema.authSessions).all()).toHaveLength(1);
+    expect((await web(poll, cookie)).status).toBe(403);
+    for (const cancel of [true, false]) {
+      const next = (await (await web(start)).json()).scene;
+      if (cancel) await ok(native("scan", { scene: next, decision: "deny" }), true);
+      else orm.db.update(orm.schema.authVerifications).set({ expiresAt: new Date(0) }).run();
+      expect((await send(native("scan", { scene: next, decision: "approve" }), true)).status).toBe(403);
+    }
+  });
+});
