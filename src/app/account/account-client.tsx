@@ -114,7 +114,9 @@ export function AccountClient({ initialData, isAdmin, mailAvailable }: { initial
         </nav>
       </header>
       <section className="account-intro" aria-labelledby="account-title">
-        <div className="account-avatar" aria-hidden="true">{(data.user.name || data.user.email).slice(0, 1).toUpperCase()}</div>
+        <div className="account-avatar" aria-hidden="true">{data.avatar
+          ? <img src={data.avatar} alt="" width={64} height={64} style={{ borderRadius: "inherit" }} />
+          : (data.user.name || data.user.email || "我").slice(0, 1).toUpperCase()}</div>
         <div><p className="account-eyebrow">个人账户</p><h1 id="account-title">{data.user.name || "你的账户"}</h1><p className="account-email">{data.user.email}</p></div>
       </section>
       {notice && <p className={notice.error ? "auth-alert" : "account-notice"} role={notice.error ? "alert" : "status"}>{notice.text}</p>}

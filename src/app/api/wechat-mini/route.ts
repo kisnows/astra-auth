@@ -9,14 +9,16 @@ export const runtime = "nodejs";
 // 微信原生请求不使用浏览器 Cookie。只接受固定用途的 JSON 或机密客户端表单。
 async function readBody(request: Request) {
   const reader = request.body?.getReader();
-  if (!reader || Number(request.headers.get("content-length")) > 16384) throw new MiniDenied();
+  const limit = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ===
+    "application/x-www-form-urlencoded" ? 640 * 1024 : 16384;
+  if (!reader || Number(request.headers.get("content-length")) > limit) throw new MiniDenied();
   const parts: Buffer[] = [];
   let size = 0;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 16384) { await reader.cancel(); throw new MiniDenied(); }
+    if (size > limit) { await reader.cancel(); throw new MiniDenied(); }
     parts.push(Buffer.from(value));
   }
   return Buffer.concat(parts).toString("utf8");
