@@ -2,7 +2,7 @@ import { and, eq, like } from "drizzle-orm";
 import db from "@/server/db";
 import { authAccounts, users } from "@/server/db/schema";
 import { identityNamespace, readProviders } from "./config";
-import { miniApps, miniNamespace } from "./wechat-mini";
+import { accountAvatar, miniApps, miniNamespace } from "./wechat-mini";
 import { resolveCredentialPasswordHash, type PublicAuthUser } from "@/server/services/auth/session";
 
 const supportedPlatforms = [
@@ -18,7 +18,7 @@ export async function getAccountOverview(user: PublicAuthUser) {
   const [accounts, [credential]] = await Promise.all([
     db.select({ id: authAccounts.id, namespace: authAccounts.providerId, createdAt: authAccounts.createdAt })
       .from(authAccounts).where(and(eq(authAccounts.userId, user.id), like(authAccounts.providerId, "external:%"))),
-    db.select({ passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(eq(users.id, user.id)).limit(1),
+    db.select({ image: users.image, passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(eq(users.id, user.id)).limit(1),
   ]);
   const byNamespace = new Map(providers.map((provider) => [identityNamespace(provider), provider]));
   const miniNames = new Map(miniApps().map(a => [miniNamespace(a.appId), a.name]));
@@ -40,6 +40,6 @@ export async function getAccountOverview(user: PublicAuthUser) {
     ...supportedPlatforms.filter((platform) => !providers.some((provider) => provider.type === platform.type))
       .map((platform) => ({ id: `unconfigured-${platform.type}`, ...platform, enabled: false, configured: false })),
   ];
-  return { user, emailVerified: Boolean(credential?.emailVerified), passwordEnabled: Boolean(await resolveCredentialPasswordHash({ userId: user.id, passwordHash: credential?.passwordHash })),
+  return { user, avatar: accountAvatar(credential?.image), emailVerified: Boolean(credential?.emailVerified), passwordEnabled: Boolean(await resolveCredentialPasswordHash({ userId: user.id, passwordHash: credential?.passwordHash })),
     providers: providers.filter((provider) => provider.enabled).map(({ id, name }) => ({ id, name })), platforms, connections };
 }

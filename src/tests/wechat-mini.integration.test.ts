@@ -97,6 +97,30 @@ describe("微信小程序统一绑定", () => {
     expect((await send({ action: "redeem", identity, proof: previous })).status).toBe(403);
   }, 15000);
 
+  it("仅开通的客户端可同步本人资料，重新登录读取，拒绝错绑、伪造图片和撤权", async () => {
+    const grant = (await ok({ action: "redeem", identity, proof: await proof() })).grant;
+    const linked = await ok({ action: "confirm", identity, grant });
+    const req = { action: "update-profile", binding: linked.binding, identity, nickname: "星星" };
+    expect((await send(req)).status).toBe(403);
+    vi.stubEnv("AUTH_WECHAT_MINIS", JSON.stringify([{ appId: appid, clientId: client.client_id, name: "示例", profileSync: true }]));
+    expect((await send({ ...req, identity: "b".repeat(64) })).status).toBe(403);
+    expect((await send({ ...req, sub })).status).toBe(403);
+    expect((await send({ ...req, avatar: "https://example.com" })).status).toBe(403);
+    expect((await send({ ...req, avatar: "/9j/AAAA" })).status).toBe(403);
+    const sharp = (await import("sharp")).default;
+    const avatar = (await sharp({ create: { width: 100, height: 90, channels: 3, background: "green" } })
+      .png().toBuffer()).toString("base64");
+    const { profile } = await ok({ ...req, avatar });
+    expect(profile.nickname).toBe("星星");
+    expect(profile.avatar).toMatch(/^data:image\/jpeg;base64,/);
+    expect((await ok({ action: "lookup", identity })).profile).toEqual(profile);
+    expect(await ok({ action: "check", binding: linked.binding })).toEqual(linked);
+    expect((await ok({ ...req, nickname: "新名字" })).profile.avatar).toBe(profile.avatar);
+    expect((await ok({ ...req, avatar: "" })).profile.avatar).toBe("");
+    orm.db.update(orm.schema.oauthClients).set({ allowedUserIds: "[]" }).run();
+    expect((await send(req)).status).toBe(403);
+  }, 20000);
+
   it("限制同一个微信反复验证密码", async () => {
     for (let i = 0; i < 9; i++) {
       const r = await send({ email: `unknown${i}@example.com`, password, challenge: await challenge() }, true);
